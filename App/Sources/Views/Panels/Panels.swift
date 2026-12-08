@@ -63,6 +63,8 @@ struct ExploreHub: View {
             .transition(.opacity)
             .safeAreaInset(edge: .top, spacing: 0) { topChips }
             .animation(.smooth, value: current)
+            .navigationTitle(current == .music ? "Música" : current.title)
+            .navigationBarTitleDisplayMode(.inline)
             .appDestinations()
         }
     }
@@ -74,8 +76,10 @@ struct ExploreHub: View {
                     let on = k == current
                     Button { withAnimation(.snappySpring) { kind = k } } label: {
                         Label(k.title, systemImage: k.isAdult && model.lockAdult && !model.adultUnlocked ? "lock.fill" : k.icon)
-                            .font(.subheadline.weight(.bold))
-                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .labelStyle(CompactLabel())
+                            .font(.footnote.weight(.bold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
                             .foregroundStyle(on ? .white : .white.opacity(0.75))
                             .background {
                                 if on {
@@ -91,10 +95,21 @@ struct ExploreHub: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
         }
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .background(.bar)
         .sensoryFeedback(.selection, trigger: current)
+    }
+}
+
+/// Icono pequeño pegado al texto (para los chips).
+struct CompactLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.caption.weight(.bold))
+            configuration.title
+        }
     }
 }
 
@@ -240,6 +255,7 @@ struct TypeBrowser: View {
             }
             .onChange(of: current) { _, v in withAnimation { proxy.scrollTo(v, anchor: .center) } }
         }
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .background(.bar)
         .sensoryFeedback(.selection, trigger: current)
     }
@@ -344,6 +360,7 @@ struct ExtGridView: View {
             more = r.more && !r.items.isEmpty
             page = next
         } catch {
+            if error.isCancellation { loading = false; return }
             self.error = error.localizedDescription
             if reset { items = [] }
         }

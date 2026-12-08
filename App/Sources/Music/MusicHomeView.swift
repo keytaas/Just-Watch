@@ -34,7 +34,6 @@ struct MusicHomeView: View {
             .padding(.vertical)
         }
         .overlay { if loading && shelves.isEmpty { ProgressView() } }
-        .navigationTitle("Inicio")
         .toolbar {
             Button { showSettings = true } label: { Image(systemName: "gearshape") }
         }
@@ -80,7 +79,19 @@ struct MusicHomeView: View {
             shelves = try await InnerTube.shared.home()
             error = shelves.isEmpty ? "YouTube Music no devolvió contenido." : nil
         } catch {
+            // Al cambiar de pestaña o refrescar, SwiftUI cancela la tarea: eso no es un fallo.
+            if error.isCancellation { return }
             self.error = error.localizedDescription
         }
+    }
+}
+
+extension Error {
+    /// Cancelaciones (tarea de SwiftUI o URLSession cancelada): no se muestran como error.
+    var isCancellation: Bool {
+        if self is CancellationError { return true }
+        if let u = self as? URLError, u.code == .cancelled { return true }
+        let ns = self as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
     }
 }

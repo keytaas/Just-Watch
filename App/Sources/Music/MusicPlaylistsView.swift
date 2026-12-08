@@ -36,7 +36,6 @@ struct MusicPlaylistsView: View {
                 .onDelete { offsets in for i in offsets { context.delete(playlists[i]) } }
             }
         }
-        .navigationTitle("Listas")
         .fullScreenCover(isPresented: $showLogin) { YTMLoginView() }
         .toolbar {
             Button { showNew = true } label: { Image(systemName: "plus") }

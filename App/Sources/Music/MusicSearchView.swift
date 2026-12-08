@@ -50,7 +50,6 @@ struct MusicSearchView: View {
                                        description: Text("Artistas, canciones o álbumes de YouTube Music."))
             }
         }
-        .navigationTitle("Buscar")
         .searchable(text: $query, prompt: "Canciones, artistas…")
         .onSubmit(of: .search) { Task { await run() } }
         .task(id: query) {

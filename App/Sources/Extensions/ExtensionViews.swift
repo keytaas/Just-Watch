@@ -189,6 +189,7 @@ struct ExtSourceScreen: View {
             more = r.more && !r.items.isEmpty
             page = next
         } catch {
+            if error.isCancellation { loading = false; return }
             self.error = error.localizedDescription
             if reset { items = [] }
         }

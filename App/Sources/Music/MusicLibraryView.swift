@@ -68,7 +68,6 @@ struct MusicLibraryView: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle("Biblioteca")
         .searchable(text: $search, prompt: "Buscar en su música")
         .refreshable { await rescan() }
         .toolbar {

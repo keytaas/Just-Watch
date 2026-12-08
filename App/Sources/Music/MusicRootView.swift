@@ -37,6 +37,8 @@ struct MusicContent: View {
                 .background(.bar)
             }
         }
+        .navigationTitle("Música")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
