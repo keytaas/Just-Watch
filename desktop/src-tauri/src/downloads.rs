@@ -431,3 +431,93 @@ async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: A
     });
     Ok(())
 }
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PageReq {
+    pub url: String,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CbzRequest {
+    pub id: String,
+    pub pages: Vec<PageReq>,
+    pub file_name: String,
+    /// Dentro de Importar, p. ej. "JustWatch/Manga/nhentai/<Título>".
+    pub subfolder: String,
+    pub meta: Option<SeriesMeta>,
+}
+
+/// Descarga las páginas de un capítulo y las guarda como .cbz (ZIP sin compresión) en Importar,
+/// con nombre oculto ".<cap>.cbz.part" hasta terminar. JustSet lo descomprime en Manga/<Fuente>/<Título>/.
+#[tauri::command]
+pub fn start_cbz(app: AppHandle, state: State<'_, Downloads>, req: CbzRequest, import_dir: String) -> Result<(), String> {
+    let flag = Arc::new(AtomicBool::new(false));
+    state.cancel.lock().unwrap().insert(req.id.clone(), flag.clone());
+    tauri::async_runtime::spawn(async move {
+        let id = req.id.clone();
+        if let Err(e) = run_cbz(&app, req, import_dir, flag).await {
+            emit(&app, Progress { id, stage: "error", received: 0, total: None, speed: 0.0, message: Some(e), path: None });
+        }
+    });
+    Ok(())
+}
+
+async fn run_cbz(app: &AppHandle, req: CbzRequest, import_dir: String, cancel: Arc<AtomicBool>) -> Result<(), String> {
+    use std::io::Write;
+    let id = req.id.clone();
+    let mut dir = PathBuf::from(&import_dir);
+    for piece in req.subfolder.split(['/', '\\']).filter(|p| !p.trim().is_empty()) {
+        dir = dir.join(sanitize(piece));
+    }
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| format!("No puedo abrir la carpeta de importación: {e}"))?;
+    let client = reqwest::Client::builder().user_agent(crate::proxy::UA).build().map_err(|e| e.to_string())?;
+    let total = req.pages.len() as u64;
+    let mut files: Vec<(String, Vec<u8>)> = vec![];
+    for (i, p) in req.pages.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            emit(app, Progress { id, stage: "cancelled", received: i as u64, total: Some(total), speed: 0.0, message: None, path: None });
+            return Ok(());
+        }
+        let mut rq = client.get(&p.url);
+        for (k, v) in &p.headers {
+            rq = rq.header(k.as_str(), v.as_str());
+        }
+        let resp = rq.send().await.map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("La página {} respondió {}", i + 1, resp.status()));
+        }
+        let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+        let lower = p.url.split('?').next().unwrap_or("").to_lowercase();
+        let ext = ["png", "webp", "gif", "avif", "jpeg"].into_iter().find(|e| lower.ends_with(&format!(".{e}"))).unwrap_or("jpg");
+        files.push((format!("{:03}.{ext}", i + 1), bytes.to_vec()));
+        emit(app, Progress { id: id.clone(), stage: "downloading", received: (i + 1) as u64, total: Some(total), speed: 0.0, message: None, path: None });
+    }
+    let name = sanitize(&req.file_name);
+    let target = dir.join(&name);
+    let part = dir.join(format!(".{name}.part"));
+    let part2 = part.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let f = std::fs::File::create(&part2).map_err(|e| e.to_string())?;
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (n, data) in files {
+            z.start_file(n, opts).map_err(|e| e.to_string())?;
+            z.write_all(&data).map_err(|e| e.to_string())?;
+        }
+        z.finish().map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = tokio::fs::remove_file(&target).await;
+    tokio::fs::rename(&part, &target).await.map_err(|e| e.to_string())?;
+    if let Some(meta) = &req.meta {
+        write_series_files(&client, &dir, meta).await;
+    }
+    emit(app, Progress { id, stage: "done", received: total, total: Some(total), speed: 0.0, message: None, path: Some(target.to_string_lossy().to_string()) });
+    Ok(())
+}

@@ -30,6 +30,7 @@ pub fn run() {
             exthttp::ext_http,
             downloads::start_download,
             downloads::cancel_download,
+            downloads::start_cbz,
             downloads::jellyfin_test,
             downloads::jellyfin_scan,
             downloads::check_folder,

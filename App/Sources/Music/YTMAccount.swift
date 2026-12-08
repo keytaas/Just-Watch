@@ -57,6 +57,49 @@ final class YTMAccount {
 
     func isLiked(_ videoID: String) -> Bool { likedIDs.contains(videoID) }
 
+    // MARK: Descargar = añadir a la lista «máster»
+    // MeTube está suscrito a esa lista de YouTube y descarga lo que entra; JustSet y Jellyfin lo ordenan.
+
+    private(set) var sentToMaster: Set<String> = []
+    private(set) var sending: Set<String> = []
+    var notice: String?
+
+    private static func fold(_ s: String) -> String {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Busca la lista «máster» de la cuenta (se recuerda su id).
+    private func masterPlaylistID() async throws -> String {
+        if let id = UserDefaults.standard.string(forKey: "ytm.masterPlaylist") { return id }
+        let lists = try await InnerTube.shared.libraryPlaylists()
+        guard let hit = lists.first(where: { Self.fold($0.title) == "master" }) ?? lists.first(where: { Self.fold($0.title).contains("master") }) else {
+            throw NSError(domain: "YTM", code: 1, userInfo: [NSLocalizedDescriptionKey: "No encontré su lista «máster» en YouTube Music. Revise que esté guardada en su biblioteca."])
+        }
+        UserDefaults.standard.set(hit.playlistID, forKey: "ytm.masterPlaylist")
+        return hit.playlistID
+    }
+
+    /// «Descargar» una canción: la añade a la lista máster; MeTube la descarga y Jellyfin la ordena.
+    func download(_ videoID: String) {
+        guard loggedIn else { notice = "Inicie sesión en YouTube Music (Ajustes de Música) para poder descargar."; return }
+        guard !sending.contains(videoID), !sentToMaster.contains(videoID) else { return }
+        sending.insert(videoID)
+        Task {
+            defer { sending.remove(videoID) }
+            do {
+                let id = try await masterPlaylistID()
+                do { try await InnerTube.shared.addToPlaylist(videoID, playlistID: id) } catch {
+                    // Si la lista cambió de id, se vuelve a buscar una vez.
+                    UserDefaults.standard.removeObject(forKey: "ytm.masterPlaylist")
+                    try await InnerTube.shared.addToPlaylist(videoID, playlistID: try await masterPlaylistID())
+                }
+                sentToMaster.insert(videoID)
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
+    }
+
     func toggleLike(_ videoID: String) {
         guard loggedIn else { return }
         let like = !likedIDs.contains(videoID)
@@ -297,6 +340,32 @@ struct YTMLikeButton: View {
                     .symbolEffect(.bounce, value: liked)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: liked)
+        }
+    }
+}
+
+/// Botón «Descargar»: añade la canción a la lista máster de YouTube (MeTube la baja).
+struct YTMDownloadButton: View {
+    let videoID: String
+    @State private var ytm = YTMAccount.shared
+
+    var body: some View {
+        if ytm.loggedIn {
+            let done = ytm.sentToMaster.contains(videoID)
+            Button { ytm.download(videoID) } label: {
+                if ytm.sending.contains(videoID) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: done ? "checkmark.circle.fill" : "arrow.down.circle")
+                        .foregroundStyle(done ? Color.accentColor : .secondary)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .disabled(done)
+            .sensoryFeedback(.success, trigger: done)
+            .alert("Descargar", isPresented: Binding(get: { ytm.notice != nil }, set: { if !$0 { ytm.notice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(ytm.notice ?? "") }
         }
     }
 }

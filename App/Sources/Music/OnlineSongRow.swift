@@ -36,6 +36,9 @@ struct OnlineSongMenu: View {
         Button { player.playRadio(from: song) } label: { Label("Iniciar radio", systemImage: "dot.radiowaves.left.and.right") }
         Button { save() } label: { Label("Guardar en biblioteca", systemImage: "plus.circle") }
         if YTMAccount.shared.loggedIn {
+            Button { YTMAccount.shared.download(song.videoID) } label: {
+                Label(YTMAccount.shared.sentToMaster.contains(song.videoID) ? "Ya está en la lista máster" : "Descargar (lista máster)", systemImage: "arrow.down.circle")
+            }
             let liked = YTMAccount.shared.isLiked(song.videoID)
             Button { YTMAccount.shared.toggleLike(song.videoID) } label: {
                 Label(liked ? "Quitar «Me gusta» en YouTube Music" : "Me gusta en YouTube Music", systemImage: liked ? "hand.thumbsdown" : "hand.thumbsup")

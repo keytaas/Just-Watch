@@ -69,6 +69,8 @@ struct NowPlayingView: View {
                     if let vid = player.current?.videoID {
                         YTMLikeButton(videoID: vid)
                         Spacer()
+                        YTMDownloadButton(videoID: vid)
+                        Spacer()
                     }
                     AirPlayButton().frame(width: 28, height: 28)
                     Spacer()

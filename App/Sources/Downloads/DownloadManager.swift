@@ -16,8 +16,8 @@ final class DownloadManager: NSObject {
         let subfolder: String?
         /// Nombre exacto (p. ej. "Episodio 3.mp4" para JustSet): reemplaza en vez de numerar copias.
         var exactName = false
-        var meta: SeriesMeta?
-        var metaFolder: String?
+        var meta: SeriesMeta? = nil
+        var metaFolder: String? = nil
         var received: Int64 = 0
         var total: Int64 = 0
         var stage: Stage = .downloading
@@ -149,6 +149,52 @@ final class DownloadManager: NSObject {
                   exactName: true, meta: meta, headers: headers)
     }
 
+    // MARK: Manga
+
+    /// Fuente tal como la entiende JustSet: si el nombre no dice "hentai" ni empieza por "hmanga", lo +18 se marca con " Hentai".
+    nonisolated static func mangaSource(_ name: String, adult: Bool) -> String {
+        let n = name.lowercased()
+        if !adult || n.contains("hentai") || n.hasPrefix("hmanga") { return safeName(name) }
+        return safeName(name) + " Hentai"
+    }
+
+    /// Descarga un capítulo de manga como .cbz en JustWatch/Manga/<Fuente>/<Título>/<Capítulo>.cbz.
+    func downloadMangaChapter(source: String, adult: Bool, title: String, chapter: String, meta: SeriesMeta,
+                              pages: @escaping @Sendable () async throws -> [(URL, [String: String])]) throws {
+        _ = try resolveFolder()
+        let folder = "JustWatch/Manga/\(Self.mangaSource(source, adult: adult))/\(Self.safeName(title))"
+        let job = Job(title: "\(title) · \(chapter)", fileName: Self.safeName(chapter) + ".cbz", subfolder: folder,
+                      exactName: true, meta: meta, metaFolder: folder)
+        jobs.insert(job, at: 0)
+        let id = job.id
+        Task {
+            do {
+                let list = try await pages()
+                guard !list.isEmpty else { throw err("El capítulo no tiene páginas.") }
+                self.update(id) { $0.total = Int64(list.count) }
+                var files: [(String, Data)] = []
+                for (i, page) in list.enumerated() {
+                    if self.jobs.first(where: { $0.id == id })?.stage == .cancelled { return }
+                    var req = URLRequest(url: page.0)
+                    page.1.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    let code = (resp as? HTTPURLResponse)?.statusCode ?? 200
+                    guard (200..<300).contains(code) else { throw self.err("La página \(i + 1) respondió \(code).") }
+                    var ext = page.0.pathExtension.lowercased()
+                    if !["jpg", "jpeg", "png", "webp", "gif", "avif"].contains(ext) { ext = "jpg" }
+                    files.append((String(format: "%03d.%@", i + 1, ext), data))
+                    self.update(id) { $0.received = Int64(i + 1) }
+                }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".cbz")
+                try StoreZip.make(files).write(to: tmp)
+                guard let job = self.jobs.first(where: { $0.id == id }), job.stage != .cancelled else { try? FileManager.default.removeItem(at: tmp); return }
+                self.deliver(job, tempFile: tmp)
+            } catch {
+                self.update(id) { $0.stage = .failed(error.localizedDescription) }
+            }
+        }
+    }
+
     // MARK: Descargar
 
     /// Empieza una descarga. `subfolder` p. ej. "Anime/Frieren" o "Películas/Dune".
@@ -205,6 +251,12 @@ final class DownloadManager: NSObject {
         urlTasks[id] = nil
         guard let job = jobs.first(where: { $0.id == id }), job.stage != .cancelled else { return }
         guard let tempFile else { update(id) { $0.stage = .failed(error ?? "Falló la descarga.") }; return }
+        deliver(job, tempFile: tempFile)
+    }
+
+    /// Copia el archivo terminado a la carpeta de su PC (nombre oculto .part y renombrar) y escribe la ficha.
+    private func deliver(_ job: Job, tempFile: URL) {
+        let id = job.id
         update(id) { $0.stage = .copying }
         Task.detached(priority: .utility) {
             do {
@@ -370,7 +422,7 @@ struct DownloadsScreen: View {
                         switch job.stage {
                         case .downloading:
                             ProgressView(value: job.progress).tint(Theme.accent)
-                            Text(job.total > 0 ? "\(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) de \(ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file))" : "Descargando…")
+                            Text(job.fileName.hasSuffix(".cbz") ? "Página \(job.received) de \(job.total)" : job.total > 0 ? "\(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) de \(ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file))" : "Descargando…")
                                 .font(.caption).foregroundStyle(.secondary)
                         case .copying: Text("Copiando a su PC…").font(.caption).foregroundStyle(.secondary)
                         case .done: Text("En el PC\(job.subfolder.map { " · \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary)
@@ -425,5 +477,44 @@ struct DownloadButton: View {
         .alert("Descargas", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(message ?? "") }
+    }
+}
+
+/// ZIP sin compresión (las imágenes ya están comprimidas): suficiente para un .cbz.
+enum StoreZip {
+    private static let table: [UInt32] = (0..<256).map { i -> UInt32 in
+        var c = UInt32(i)
+        for _ in 0..<8 { c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }
+        return c
+    }
+
+    static func crc32(_ d: Data) -> UInt32 {
+        var c: UInt32 = 0xFFFFFFFF
+        for b in d { c = table[Int((c ^ UInt32(b)) & 0xFF)] ^ (c >> 8) }
+        return c ^ 0xFFFFFFFF
+    }
+
+    static func make(_ files: [(String, Data)]) -> Data {
+        var out = Data()
+        var central = Data()
+        func u16(_ v: Int, _ d: inout Data) { var x = UInt16(truncatingIfNeeded: v).littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        func u32(_ v: UInt32, _ d: inout Data) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        for (name, data) in files {
+            let nameData = Data(name.utf8)
+            let crc = crc32(data)
+            let offset = UInt32(out.count)
+            u32(0x04034b50, &out); u16(20, &out); u16(0x0800, &out); u16(0, &out); u16(0, &out); u16(0x21, &out)
+            u32(crc, &out); u32(UInt32(data.count), &out); u32(UInt32(data.count), &out)
+            u16(nameData.count, &out); u16(0, &out); out.append(nameData); out.append(data)
+            u32(0x02014b50, &central); u16(20, &central); u16(20, &central); u16(0x0800, &central); u16(0, &central)
+            u16(0, &central); u16(0x21, &central); u32(crc, &central); u32(UInt32(data.count), &central); u32(UInt32(data.count), &central)
+            u16(nameData.count, &central); u16(0, &central); u16(0, &central); u16(0, &central); u16(0, &central)
+            u32(0, &central); u32(offset, &central); central.append(nameData)
+        }
+        let cdOffset = UInt32(out.count)
+        out.append(central)
+        u32(0x06054b50, &out); u16(0, &out); u16(0, &out); u16(files.count, &out); u16(files.count, &out)
+        u32(UInt32(central.count), &out); u32(cdOffset, &out); u16(0, &out)
+        return out
     }
 }

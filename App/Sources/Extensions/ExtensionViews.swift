@@ -256,6 +256,8 @@ struct ExtDetailScreen: View {
                             .contextMenu {
                                 if ext.isAnime {
                                     Button { downloadEpisode(ch) } label: { Label("Descargar a su PC", systemImage: "arrow.down.circle") }
+                                } else {
+                                    Button { downloadChapter(ch) } label: { Label("Descargar a su PC (.cbz)", systemImage: "arrow.down.circle") }
                                 }
                             }
                         }
@@ -294,6 +296,26 @@ struct ExtDetailScreen: View {
             Button("OK", role: .cancel) {}
         } message: { Text(notice ?? "") }
         .fullScreenCover(item: $reading) { ch in ExtReaderScreen(ext: ext, chapter: ch, title: detail?.name ?? item.name) }
+    }
+
+    /// Descarga un capítulo de manga como .cbz para JustSet (JustWatch/Manga/<Fuente>/<Título>/).
+    private func downloadChapter(_ ch: ExtChapter) {
+        let title = detail?.name.isEmpty == false ? detail!.name : item.name
+        let e = ext
+        Task {
+            let meta = DownloadManager.SeriesMeta(name: title, imageUrl: detail?.imageUrl ?? item.imageUrl,
+                                                  description: detail?.description ?? "", genres: detail?.genres ?? [],
+                                                  imageHeaders: await ExtensionHub.shared.headers(for: e))
+            do {
+                try DownloadManager.shared.downloadMangaChapter(source: e.name, adult: e.isNsfw || e.category != .anime,
+                                                                title: title, chapter: ch.name, meta: meta) {
+                    try await ExtensionHub.shared.pages(e, url: ch.url)
+                }
+                notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)."
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
     }
 
     /// Descarga el primer vídeo descargable (no HLS) del episodio a la carpeta de su PC.

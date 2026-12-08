@@ -185,6 +185,16 @@ actor InnerTube {
         return Parser.songs(in: try await call("browse", ["browseId": id])).uniqued()
     }
 
+    /// Añade una canción a una lista de la cuenta (sin duplicar).
+    func addToPlaylist(_ videoID: String, playlistID: String) async throws {
+        let id = playlistID.hasPrefix("VL") ? String(playlistID.dropFirst(2)) : playlistID
+        let json = try await call("browse/edit_playlist", [
+            "playlistId": id,
+            "actions": [["action": "ACTION_ADD_VIDEO", "addedVideoId": videoID, "dedupeOption": "DEDUPE_OPTION_SKIP"]],
+        ])
+        if let status = json["status"] as? String, status != "STATUS_SUCCEEDED" { throw Failure.badResponse }
+    }
+
     /// Me gusta / quitar me gusta en la cuenta.
     func rate(_ videoID: String, like: Bool) async throws {
         _ = try await call(like ? "like/like" : "like/removelike", ["target": ["videoId": videoID]])

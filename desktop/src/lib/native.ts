@@ -144,6 +144,29 @@ export async function startDownload(opts: { url: string; title: string; fileName
   return id;
 }
 
+/** Fuente tal como la entiende JustSet: lo +18 sin "hentai"/"hmanga" en el nombre se marca con " Hentai". */
+export const mangaSource = (name: string, adult: boolean) => {
+  const n = name.toLowerCase();
+  return !adult || n.includes("hentai") || n.startsWith("hmanga") ? clean(name) : `${clean(name)} Hentai`;
+};
+
+/** Capítulo de manga como .cbz en Importar/JustWatch/Manga/<Fuente>/<Título>/<Capítulo>.cbz (JustSet lo ordena). */
+export async function startCbz(opts: { source: string; adult: boolean; title: string; chapter: string; pages: { url: string; headers?: Record<string, string> }[]; meta: SeriesMeta; poster?: string }) {
+  const s = settings.get();
+  if (!s.importDir) throw new Error("Primero elija la carpeta de importación en Ajustes → Descargas.");
+  if (!opts.pages.length) throw new Error("El capítulo no tiene páginas.");
+  const id = uid();
+  const fileName = `${clean(opts.chapter) || "Capítulo"}.cbz`;
+  downloads.set((st) => ({
+    items: [{ id, title: `${opts.title} · ${opts.chapter}`, fileName, poster: opts.poster, stage: "queued", received: 0, total: opts.pages.length, speed: 0, started: Date.now() }, ...st.items],
+  }));
+  await invoke("start_cbz", {
+    req: { id, pages: opts.pages.map((p) => ({ url: p.url, headers: p.headers ?? {} })), fileName, subfolder: `JustWatch/Manga/${mangaSource(opts.source, opts.adult)}/${clean(opts.title)}`, meta: opts.meta },
+    importDir: s.importDir,
+  });
+  return id;
+}
+
 export const cancelDownload = (id: string) => invoke("cancel_download", { id });
 export const jellyfinTest = (url: string, key: string) => invoke<{ ServerName: string; Version: string }>("jellyfin_test", { url, key });
 export const jellyfinScan = (url: string, key: string) => invoke("jellyfin_scan", { url, key });

@@ -6,7 +6,7 @@ import { AniListStar } from "./Lists";
 import { categories, classify, detail as loadDetail, playHeaders, streamUrl, type Detail, type Episode, type Item } from "../lib/catalog";
 import { stremioStreams, type StreamChoice } from "../lib/moresources";
 import type { PlayRequest } from "../lib/store";
-import { fileNameFor, proxied, startDownload, startJustSet, type JustSetKind } from "../lib/native";
+import { fileNameFor, proxied, startDownload, startCbz, startJustSet, type JustSetKind } from "../lib/native";
 import { library, settings } from "../lib/store";
 import { errText, play, toast, ui } from "../lib/ui";
 import { categoryOf, ext, extStore, isAnime, type MChapter, type MDetail, type MVideo } from "../mangayomi/runtime";
@@ -260,6 +260,25 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
     });
     ui.set({ overlay: null });
   };
+  /** Capítulo de manga → .cbz en su carpeta de importación (para JustSet). */
+  const dlChapter = async (ch: MChapter) => {
+    if (!e) return;
+    setBusy(ch.url);
+    try {
+      const raw = await ext.pages(extId, ch.url);
+      const pages = raw.map((p) => (typeof p === "string" ? { url: p } : { url: p.url, headers: p.headers }));
+      const img = d?.imageUrl || imageUrl;
+      await startCbz({
+        source: e.name, adult: !!e.isNsfw || categoryOf(e) !== "anime", title, chapter: ch.name, pages, poster: imageUrl,
+        meta: { name: title, imageUrl: img && !img.includes("127.0.0.1") ? img : undefined, description: d?.description, genre: d?.genre ?? [], imageReferer: e.baseUrl },
+      });
+      toast(`Descargando ${title} · ${ch.name}`, "ok");
+    } catch (x) {
+      toast(errText(x), "err");
+    } finally {
+      setBusy(null);
+    }
+  };
   const dlVideo = async (v: MVideo, ch: MChapter) => {
     try {
       const nm = `${title} - ${ch.name}`;
@@ -310,6 +329,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
                   <div>{ch.name}</div>
                   {ch.scanlator && <small>{ch.scanlator}</small>}
                 </div>
+                {!anime && <button className="icon-btn" title="Descargar a su PC (.cbz)" onClick={(x) => { x.stopPropagation(); dlChapter(ch); }}><Download size={15} /></button>}
               </motion.div>
             ))}
           </div>

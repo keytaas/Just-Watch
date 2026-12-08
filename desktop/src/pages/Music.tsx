@@ -1,10 +1,10 @@
 import { motion } from "framer-motion";
-import { ArrowLeft, LogIn, LogOut, Music2, RefreshCw, ThumbsUp } from "lucide-react";
+import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, RefreshCw, ThumbsUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Empty, PageWrap, Spinner, Tabs } from "../components/common";
 import { openExternal } from "../lib/native";
 import { errText, toast } from "../lib/ui";
-import { account, history, liked, playlists, playlistSongs, rate, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
+import { account, history, liked, playlists, playlistSongs, rate, sendToMaster, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
 
 const likedIds = new Set<string>();
 
@@ -29,6 +29,32 @@ function LikeButton({ id }: { id: string }) {
   );
 }
 
+const sentIds = new Set<string>();
+
+/** «Descargar»: la añade a la lista máster de YouTube; MeTube la descarga. */
+function DownloadButton({ id }: { id: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "done">(sentIds.has(id) ? "done" : "idle");
+  const go = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (state !== "idle") return;
+    setState("busy");
+    try {
+      await sendToMaster(id);
+      sentIds.add(id);
+      setState("done");
+      toast("Añadida a su lista máster: MeTube la descargará", "ok");
+    } catch (x) {
+      setState("idle");
+      toast(errText(x), "err");
+    }
+  };
+  return (
+    <motion.button className="icon-btn" style={{ width: 32, height: 32 }} whileTap={{ scale: 0.8 }} onClick={go} title={state === "done" ? "Ya está en la lista máster" : "Descargar (lista máster)"}>
+      {state === "busy" ? <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2, margin: 0 }} /> : state === "done" ? <Check size={14} color="var(--accent)" /> : <Download size={14} />}
+    </motion.button>
+  );
+}
+
 function SongList({ songs }: { songs: Song[] }) {
   let lastGroup: string | undefined;
   return (
@@ -39,12 +65,13 @@ function SongList({ songs }: { songs: Song[] }) {
         return (
           <div key={s.videoId + i}>
             {head && <div className="nav-label" style={{ paddingLeft: 10 }}>{head}</div>}
-            <motion.div className="song" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => openExternal(`https://music.youtube.com/watch?v=${s.videoId}`)}>
+            <motion.div className="song wide" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => openExternal(`https://music.youtube.com/watch?v=${s.videoId}`)}>
               <span className="n">{i + 1}</span>
               <img src={s.thumb} alt="" referrerPolicy="no-referrer" />
               <div style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.artist}{s.album ? ` · ${s.album}` : ""}</small></div>
               <small className="muted">{s.duration}</small>
               <LikeButton id={s.videoId} />
+              <DownloadButton id={s.videoId} />
             </motion.div>
           </div>
         );

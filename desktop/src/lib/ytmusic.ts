@@ -110,6 +110,35 @@ export async function playlists(): Promise<YtPlaylist[]> {
 }
 
 export const playlistSongs = async (id: string) => walkSongs(await call("browse", { browseId: id.startsWith("VL") ? id : "VL" + id }));
+/** Añade una canción a una lista de la cuenta (sin duplicar). */
+export async function addToPlaylist(videoId: string, playlistId: string) {
+  const id = playlistId.startsWith("VL") ? playlistId.slice(2) : playlistId;
+  const j = await call("browse/edit_playlist", { playlistId: id, actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: videoId, dedupeOption: "DEDUPE_OPTION_SKIP" }] });
+  if (j?.status && j.status !== "STATUS_SUCCEEDED") throw new Error("YouTube no aceptó el cambio en la lista.");
+}
+
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+async function masterId(): Promise<string> {
+  const saved = localStorage.getItem("jw.ytm.master");
+  if (saved) return saved;
+  const lists = await playlists();
+  const hit = lists.find((l) => fold(l.title) === "master") ?? lists.find((l) => fold(l.title).includes("master"));
+  if (!hit) throw new Error("No encontré su lista «máster» en YouTube Music. Revise que esté guardada en su biblioteca.");
+  localStorage.setItem("jw.ytm.master", hit.id);
+  return hit.id;
+}
+
+/** «Descargar» música = añadirla a la lista «máster»: MeTube la descarga y Jellyfin la ordena. */
+export async function sendToMaster(videoId: string) {
+  try {
+    await addToPlaylist(videoId, await masterId());
+  } catch {
+    localStorage.removeItem("jw.ytm.master");
+    await addToPlaylist(videoId, await masterId());
+  }
+}
+
 export const rate = (videoId: string, like: boolean) => call(like ? "like/like" : "like/removelike", { target: { videoId } });
 
 export async function account(): Promise<{ name: string; photo?: string; handle?: string }> {

@@ -60,6 +60,9 @@ struct MusicHost: ViewModifier {
             } message: {
                 Text(player.errorMessage ?? "")
             }
+            .alert("Descargar", isPresented: Binding(get: { YTMAccount.shared.notice != nil && !showNowPlaying }, set: { if !$0 { YTMAccount.shared.notice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(YTMAccount.shared.notice ?? "") }
             .onReceive(NotificationCenter.default.publisher(for: .videoPlaybackWillStart)) { _ in
                 player.pause()
             }

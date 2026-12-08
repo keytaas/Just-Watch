@@ -59,7 +59,7 @@ export function DownloadsPage() {
                   )}
                   <div className="stage">
                     <span className={d.stage === "done" ? "ok" : d.stage === "error" ? "err" : ""}>{LABEL[d.stage]}</span>
-                    {d.stage === "downloading" && <> · {fmtBytes(d.received)}{d.total ? ` de ${fmtBytes(d.total)}` : ""} · {fmtBytes(d.speed)}/s</>}
+                    {d.stage === "downloading" && (d.fileName.endsWith(".cbz") ? <> · página {d.received} de {d.total}</> : <> · {fmtBytes(d.received)}{d.total ? ` de ${fmtBytes(d.total)}` : ""} · {fmtBytes(d.speed)}/s</>)}
                     {d.message && <> · {d.message}</>}
                   </div>
                 </div>

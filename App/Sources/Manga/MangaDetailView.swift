@@ -17,9 +17,27 @@ struct MangaDetailView: View {
     @State private var expanded = false
     @State private var reading: ReaderLaunch?
     @State private var appear = false
+    @State private var notice: String?
 
     private var current: MangaSummary { info ?? manga }
     private var shownChapters: [MangaChapter] { newestFirst ? chapters.reversed() : chapters }
+
+    /// Capítulo de MangaDex como .cbz en JustWatch/Manga/MangaDex[ Hentai]/<Título>/.
+    private func downloadChapter(_ ch: MangaChapter) {
+        let provider = model.manga
+        let saver = model.mangaDataSaver
+        let meta = DownloadManager.SeriesMeta(name: current.title, imageUrl: current.coverURL,
+                                              description: current.description ?? "", genres: current.tags)
+        do {
+            try DownloadManager.shared.downloadMangaChapter(source: "MangaDex", adult: current.isAdult, title: current.title,
+                                                            chapter: ch.label, meta: meta) {
+                try await provider.pages(for: ch, dataSaver: saver).map { ($0, [:]) }
+            }
+            notice = "Descargando «\(ch.label)» a su PC (Ajustes › Descargas)."
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -35,6 +53,9 @@ struct MangaDetailView: View {
             .padding(.bottom, 40)
         }
         .ignoresSafeArea(edges: .top)
+        .alert("Descargas", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(notice ?? "") }
         .scrollIndicators(.hidden)
         .background(Theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -197,6 +218,9 @@ struct MangaDetailView: View {
                                        current: model.readingProgress(for: current)?.chapterID == ch.id)
                         }
                         .buttonStyle(PressableStyle(scale: 0.97))
+                        .contextMenu {
+                            Button { downloadChapter(ch) } label: { Label("Descargar a su PC (.cbz)", systemImage: "arrow.down.circle") }
+                        }
                         .staggered(i % 20)
                     }
                 }
