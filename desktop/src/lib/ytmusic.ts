@@ -119,6 +119,14 @@ export async function addToPlaylist(videoId: string, playlistId: string) {
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
+/** Lista a la que van las descargas (la sigue MeTube). Por defecto, la que se llame «máster». */
+export const downloadList = () => ({ id: localStorage.getItem("jw.ytm.master"), title: localStorage.getItem("jw.ytm.masterTitle") });
+export function setDownloadList(l: YtPlaylist) {
+  localStorage.setItem("jw.ytm.master", l.id);
+  localStorage.setItem("jw.ytm.masterTitle", l.title);
+  localStorage.setItem("jw.ytm.masterPicked", "1");
+}
+
 async function masterId(): Promise<string> {
   const saved = localStorage.getItem("jw.ytm.master");
   if (saved) return saved;
@@ -126,6 +134,7 @@ async function masterId(): Promise<string> {
   const hit = lists.find((l) => fold(l.title) === "master") ?? lists.find((l) => fold(l.title).includes("master"));
   if (!hit) throw new Error("No encontré su lista «máster» en YouTube Music. Revise que esté guardada en su biblioteca.");
   localStorage.setItem("jw.ytm.master", hit.id);
+  localStorage.setItem("jw.ytm.masterTitle", hit.title);
   return hit.id;
 }
 
@@ -133,7 +142,8 @@ async function masterId(): Promise<string> {
 export async function sendToMaster(videoId: string) {
   try {
     await addToPlaylist(videoId, await masterId());
-  } catch {
+  } catch (e) {
+    if (localStorage.getItem("jw.ytm.masterPicked")) throw e;
     localStorage.removeItem("jw.ytm.master");
     await addToPlaylist(videoId, await masterId());
   }

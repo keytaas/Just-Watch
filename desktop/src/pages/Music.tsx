@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Empty, PageWrap, Spinner, Tabs } from "../components/common";
 import { openExternal } from "../lib/native";
 import { errText, toast } from "../lib/ui";
-import { account, history, liked, playlists, playlistSongs, rate, sendToMaster, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
+import { account, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
 
 const likedIds = new Set<string>();
 
@@ -52,6 +52,25 @@ function DownloadButton({ id }: { id: string }) {
     <motion.button className="icon-btn" style={{ width: 32, height: 32 }} whileTap={{ scale: 0.8 }} onClick={go} title={state === "done" ? "Ya está en la lista máster" : "Descargar (lista máster)"}>
       {state === "busy" ? <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2, margin: 0 }} /> : state === "done" ? <Check size={14} color="var(--accent)" /> : <Download size={14} />}
     </motion.button>
+  );
+}
+
+/** Elegir la lista de YouTube a la que van las descargas. */
+function DownloadListPicker() {
+  const [lists, setLists] = useState<YtPlaylist[] | null>(null);
+  const [cur, setCur] = useState(downloadList().title ?? "máster");
+  useEffect(() => { playlists().then(setLists).catch(() => setLists([])); }, []);
+  return (
+    <label className="row" style={{ gap: 8, fontSize: 13 }} title="«Descargar» añade la canción a esta lista; MeTube la baja">
+      <Download size={15} className="muted" />
+      <select className="input" style={{ width: "auto" }} value={lists?.find((l) => l.title === cur)?.id ?? ""} onChange={(e) => {
+        const l = lists?.find((x) => x.id === e.target.value);
+        if (l) { setDownloadList(l); setCur(l.title); sentIds.clear(); toast(`Las descargas irán a «${l.title}»`, "ok"); }
+      }}>
+        {!lists?.some((l) => l.title === cur) && <option value="">{cur}</option>}
+        {lists?.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
+      </select>
+    </label>
   );
 }
 
@@ -137,6 +156,7 @@ export function MusicPage() {
           <h1 className="page-title" style={{ margin: 0 }}>{acc?.name ?? "Música"}</h1>
           {acc?.handle && <small className="muted">{acc.handle}</small>}
         </div>
+        <DownloadListPicker />
         <button className="btn" onClick={load}><RefreshCw size={15} /> Actualizar</button>
         <button className="btn danger" onClick={ytmLogout}><LogOut size={15} /> Cerrar sesión</button>
       </div>

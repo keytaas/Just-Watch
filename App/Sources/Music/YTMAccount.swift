@@ -68,7 +68,18 @@ final class YTMAccount {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .whitespaces)
     }
 
-    /// Busca la lista «máster» de la cuenta (se recuerda su id).
+    /// Lista elegida en Ajustes de Música (por defecto, la que se llame «máster»).
+    var downloadPlaylistTitle: String? = UserDefaults.standard.string(forKey: "ytm.masterTitle")
+
+    func setDownloadPlaylist(_ c: OnlineCollection) {
+        UserDefaults.standard.set(c.playlistID, forKey: "ytm.masterPlaylist")
+        UserDefaults.standard.set(c.title, forKey: "ytm.masterTitle")
+        UserDefaults.standard.set(true, forKey: "ytm.masterPicked")
+        downloadPlaylistTitle = c.title
+        sentToMaster = []
+    }
+
+    /// Busca la lista de descargas (la elegida, o la que se llame «máster»).
     private func masterPlaylistID() async throws -> String {
         if let id = UserDefaults.standard.string(forKey: "ytm.masterPlaylist") { return id }
         let lists = try await InnerTube.shared.libraryPlaylists()
@@ -76,6 +87,8 @@ final class YTMAccount {
             throw NSError(domain: "YTM", code: 1, userInfo: [NSLocalizedDescriptionKey: "No encontré su lista «máster» en YouTube Music. Revise que esté guardada en su biblioteca."])
         }
         UserDefaults.standard.set(hit.playlistID, forKey: "ytm.masterPlaylist")
+        UserDefaults.standard.set(hit.title, forKey: "ytm.masterTitle")
+        downloadPlaylistTitle = hit.title
         return hit.playlistID
     }
 
@@ -89,7 +102,8 @@ final class YTMAccount {
             do {
                 let id = try await masterPlaylistID()
                 do { try await InnerTube.shared.addToPlaylist(videoID, playlistID: id) } catch {
-                    // Si la lista cambió de id, se vuelve a buscar una vez.
+                    // Si la lista automática cambió de id, se vuelve a buscar una vez (la elegida a mano no se toca).
+                    if UserDefaults.standard.bool(forKey: "ytm.masterPicked") { throw error }
                     UserDefaults.standard.removeObject(forKey: "ytm.masterPlaylist")
                     try await InnerTube.shared.addToPlaylist(videoID, playlistID: try await masterPlaylistID())
                 }
@@ -219,6 +233,9 @@ struct YTMAccountSection: View {
                         if let h = ytm.account?.handle { Text(h).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
+                NavigationLink { YTMDownloadPlaylistPicker() } label: {
+                    LabeledContent("Lista de descargas", value: ytm.downloadPlaylistTitle ?? "máster")
+                }
                 Button("Cerrar sesión", role: .destructive) { Task { await ytm.logout() } }
             } else {
                 Button { showLogin = true } label: { Label("Iniciar sesión con Google", systemImage: "person.crop.circle.badge.plus") }
@@ -227,7 +244,7 @@ struct YTMAccountSection: View {
         } header: {
             Text("Cuenta de YouTube Music")
         } footer: {
-            Text("Con la sesión iniciada verá sus listas, «Me gusta» e historial, el inicio será el suyo y lo que escuche aquí quedará en su historial.")
+            Text("Con la sesión iniciada verá sus listas, «Me gusta» e historial, el inicio será el suyo y lo que escuche aquí quedará en su historial. «Descargar» añade la canción a la lista de descargas; MeTube la baja.")
         }
     }
 }
@@ -366,6 +383,38 @@ struct YTMDownloadButton: View {
             .alert("Descargar", isPresented: Binding(get: { ytm.notice != nil }, set: { if !$0 { ytm.notice = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(ytm.notice ?? "") }
+        }
+    }
+}
+
+/// Elegir a qué lista de YouTube Music van las descargas (la que sigue MeTube).
+struct YTMDownloadPlaylistPicker: View {
+    @State private var ytm = YTMAccount.shared
+    @State private var lists: [OnlineCollection] = []
+    @State private var loading = true
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if loading { ProgressView().frame(maxWidth: .infinity) }
+            if let error { Text(error).foregroundStyle(.orange) }
+            ForEach(lists) { c in
+                Button { ytm.setDownloadPlaylist(c) } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(c.title).foregroundStyle(.primary)
+                            if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        if ytm.downloadPlaylistTitle == c.title { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Lista de descargas")
+        .task {
+            do { lists = try await InnerTube.shared.libraryPlaylists() } catch { self.error = error.localizedDescription }
+            loading = false
         }
     }
 }
