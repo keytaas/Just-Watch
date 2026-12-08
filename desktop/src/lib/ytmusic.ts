@@ -1,0 +1,146 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { createStore } from "./store";
+
+export const ytm = createStore<{ loggedIn: boolean }>("jw.ytm", { loggedIn: false });
+
+invoke<boolean>("ytm_logged_in").then((v) => ytm.set({ loggedIn: v }));
+listen("ytm://logged-in", () => ytm.set({ loggedIn: true }));
+
+export const ytmLogin = () => invoke("ytm_login");
+export const ytmLogout = async () => {
+  await invoke("ytm_logout");
+  ytm.set({ loggedIn: false });
+};
+export const ytmSetCookies = async (cookies: string) => {
+  await invoke("ytm_set_cookies", { cookies });
+  ytm.set({ loggedIn: true });
+};
+
+const call = (endpoint: string, body: Record<string, unknown>) => invoke<any>("ytm_call", { endpoint, body });
+
+export interface Song {
+  videoId: string;
+  title: string;
+  artist: string;
+  album?: string;
+  thumb?: string;
+  duration?: string;
+  /** Sección del historial ("Hoy", "Ayer", "Esta semana"…). */
+  group?: string;
+}
+
+const text = (o: any): string => (o?.runs ? o.runs.map((r: any) => r.text).join("") : o?.simpleText ?? "");
+
+function thumb(o: any): string | undefined {
+  const list = o?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? o?.thumbnails;
+  let u: string | undefined = list?.[list.length - 1]?.url;
+  if (u?.startsWith("//")) u = "https:" + u;
+  return u?.replace(/=w\d+-h\d+/, "=w300-h300");
+}
+
+/** Convierte un musicResponsiveListItemRenderer en canción. */
+function song(r: any, group?: string): Song | null {
+  const cols = r.flexColumns?.map((c: any) => c.musicResponsiveListItemFlexColumnRenderer?.text) ?? [];
+  const videoId =
+    r.playlistItemData?.videoId ??
+    r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId;
+  if (!videoId) return null;
+  const by = (cols[1]?.runs ?? []).map((x: any) => x.text).filter((t: string) => t.trim() && t.trim() !== "•");
+  const fixed = r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text;
+  return {
+    videoId,
+    title: text(cols[0]),
+    artist: by[0] ?? "",
+    album: text(cols[2]) || by[1],
+    thumb: thumb(r),
+    duration: text(fixed) || undefined,
+    group,
+  };
+}
+
+function walkSongs(json: any): Song[] {
+  const out: Song[] = [];
+  const visit = (o: any, group?: string) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach((x) => visit(x, group));
+    if (o.musicShelfRenderer) {
+      const g = text(o.musicShelfRenderer.title) || group;
+      for (const c of o.musicShelfRenderer.contents ?? []) {
+        const s = c.musicResponsiveListItemRenderer && song(c.musicResponsiveListItemRenderer, g);
+        if (s) out.push(s);
+      }
+      return;
+    }
+    if (o.musicResponsiveListItemRenderer) {
+      const s = song(o.musicResponsiveListItemRenderer, group);
+      if (s) out.push(s);
+      return;
+    }
+    for (const v of Object.values(o)) visit(v, group);
+  };
+  visit(json);
+  return out;
+}
+
+export const search = async (q: string) => walkSongs(await call("search", { query: q, params: "EgWKAQIIAWoMEA4QChADEAQQCRAF" }));
+export const history = async () => walkSongs(await call("browse", { browseId: "FEmusic_history" }));
+export const liked = async () => walkSongs(await call("browse", { browseId: "VLLM" }));
+export const librarySongs = async () => walkSongs(await call("browse", { browseId: "FEmusic_liked_videos" }));
+
+export interface YtPlaylist { id: string; title: string; subtitle: string; thumb?: string }
+
+/** Listas guardadas o creadas en la cuenta. */
+export async function playlists(): Promise<YtPlaylist[]> {
+  const j = await call("browse", { browseId: "FEmusic_liked_playlists" });
+  const out: YtPlaylist[] = [];
+  const visit = (o: any) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(visit);
+    const r = o.musicTwoRowItemRenderer;
+    if (r) {
+      const id = r.navigationEndpoint?.browseEndpoint?.browseId;
+      if (id?.startsWith("VL") && !out.some((x) => x.id === id)) out.push({ id, title: text(r.title), subtitle: text(r.subtitle), thumb: thumb(r.thumbnailRenderer ?? r) });
+      return;
+    }
+    Object.values(o).forEach(visit);
+  };
+  visit(j);
+  return out;
+}
+
+export const playlistSongs = async (id: string) => walkSongs(await call("browse", { browseId: id.startsWith("VL") ? id : "VL" + id }));
+export const rate = (videoId: string, like: boolean) => call(like ? "like/like" : "like/removelike", { target: { videoId } });
+
+export async function account(): Promise<{ name: string; photo?: string; handle?: string }> {
+  const j = await call("account/account_menu", {});
+  let header: any;
+  const find = (o: any) => {
+    if (!o || typeof o !== "object" || header) return;
+    if (o.activeAccountHeaderRenderer) header = o.activeAccountHeaderRenderer;
+    else Object.values(o).forEach(find);
+  };
+  find(j);
+  return { name: text(header?.accountName) || "Su cuenta", photo: thumb({ thumbnails: header?.accountPhoto?.thumbnails }), handle: text(header?.channelHandle) };
+}
+
+export interface Stats { topArtists: { name: string; count: number; thumb?: string }[]; topSongs: (Song & { count: number })[]; total: number }
+
+/** Estadísticas sencillas a partir del historial que da YouTube Music. */
+export function stats(songs: Song[]): Stats {
+  const artists = new Map<string, { name: string; count: number; thumb?: string }>();
+  const tracks = new Map<string, Song & { count: number }>();
+  for (const s of songs) {
+    const a = artists.get(s.artist) ?? { name: s.artist, count: 0, thumb: s.thumb };
+    a.count++;
+    artists.set(s.artist, a);
+    const t = tracks.get(s.videoId) ?? { ...s, count: 0 };
+    t.count++;
+    tracks.set(s.videoId, t);
+  }
+  return {
+    topArtists: [...artists.values()].filter((a) => a.name).sort((a, b) => b.count - a.count).slice(0, 10),
+    topSongs: [...tracks.values()].sort((a, b) => b.count - a.count).slice(0, 10),
+    total: songs.length,
+  };
+}

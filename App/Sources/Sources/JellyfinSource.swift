@@ -1,0 +1,207 @@
+import Foundation
+import UIKit
+
+/// Servidor Jellyfin: bibliotecas (películas, series, vídeos) y listas de reproducción
+/// (p. ej. la lista que alimenta MeTube). Se reproduce por HLS para que iOS lo abra todo.
+final class JellyfinSource: MediaSource {
+    let config: SourceConfig
+    private let base: URL
+    private let password: String
+    private var token: String?
+    private var userID: String?
+    private var cache: [String: [MediaItem]] = [:]
+    /// Tipo de cada elemento (Audio, Video, Movie…) para saber cómo reproducirlo.
+    private(set) var itemTypes: [String: String] = [:]
+
+    private static var deviceID: String {
+        if let d = UserDefaults.standard.string(forKey: "jellyfin.deviceID") { return d }
+        let d = UUID().uuidString
+        UserDefaults.standard.set(d, forKey: "jellyfin.deviceID")
+        return d
+    }
+
+    init(config: SourceConfig, password: String) throws {
+        var raw = config.serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.lowercased().hasPrefix("http") { raw = "http://" + raw }
+        while raw.hasSuffix("/") { raw.removeLast() }
+        guard let url = URL(string: raw) else { throw SourceError.invalidURL }
+        self.config = config
+        self.base = url
+        self.password = password
+    }
+
+    private var authHeader: String {
+        var h = #"MediaBrowser Client="JustWatch", Device="\#(UIDevice.current.name)", DeviceId="\#(Self.deviceID)", Version="1.0""#
+        if let token { h += #", Token="\#(token)""# }
+        return h
+    }
+
+    private func request(_ path: String, _ query: [String: String] = [:], method: String = "GET", body: [String: Any]? = nil) async throws -> Any {
+        var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { comps.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = method
+        req.timeoutInterval = 30
+        req.setValue(authHeader, forHTTPHeaderField: "X-Emby-Authorization")
+        if let token { req.setValue(token, forHTTPHeaderField: "X-Emby-Token") }
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 401 { throw SourceError.unauthorized }
+            if !(200..<300).contains(http.statusCode) { throw SourceError.http(http.statusCode) }
+        }
+        if data.isEmpty { return [:] as [String: Any] }
+        return try JSONSerialization.jsonObject(with: data)
+    }
+
+    /// Inicia sesión con usuario y contraseña, o usa la contraseña como clave de API si no hay usuario.
+    private func login() async throws {
+        if token != nil, userID != nil { return }
+        if config.username.isEmpty {
+            token = password
+            let users = (try await request("Users") as? [Any]) ?? []
+            let list = users.compactMap { $0 as? [String: Any] }
+            let admin = list.first { (J.dict($0["Policy"])?["IsAdministrator"] as? Bool) == true } ?? list.first
+            guard let id = J.str(admin?["Id"]) else { throw SourceError.unauthorized }
+            userID = id
+        } else {
+            let json = try await request("Users/AuthenticateByName", method: "POST", body: ["Username": config.username, "Pw": password])
+            guard let d = json as? [String: Any], let t = J.str(d["AccessToken"]), let u = J.str(J.dict(d["User"])?["Id"]) else {
+                throw SourceError.unauthorized
+            }
+            token = t
+            userID = u
+        }
+    }
+
+    private func image(_ id: String, _ type: String, tag: String?) -> URL? {
+        guard let tag else { return nil }
+        return URL(string: base.absoluteString + "/Items/\(id)/Images/\(type)?maxHeight=600&quality=85&tag=\(tag)")
+    }
+
+    func streamURL(id: String, type: String) -> URL? {
+        guard let token else { return nil }
+        if type == "Audio" {
+            return URL(string: base.absoluteString + "/Audio/\(id)/universal?api_key=\(token)&UserId=\(userID ?? "")&DeviceId=\(Self.deviceID)&Container=mp3,aac,m4a,flac,alac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac&MaxStreamingBitrate=320000")
+        }
+        return URL(string: base.absoluteString + "/Videos/\(id)/master.m3u8?api_key=\(token)&MediaSourceId=\(id)&DeviceId=\(Self.deviceID)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MaxStreamingBitrate=40000000&RequireAvc=false")
+    }
+
+    private func item(_ d: [String: Any], category: String?) -> MediaItem? {
+        guard let id = J.str(d["Id"]), let name = J.str(d["Name"]), let type = J.str(d["Type"]) else { return nil }
+        itemTypes[id] = type
+        let kind: MediaKind = type == "Series" ? .series : (type == "TvChannel" ? .live : .movie)
+        let tags = J.dict(d["ImageTags"])
+        let backdrop = (d["BackdropImageTags"] as? [String])?.first
+        var title = name
+        if type == "Audio", let artist = (d["Artists"] as? [String])?.first { title = "\(artist) — \(name)" }
+        return MediaItem(id: "\(config.id.uuidString):jf:\(id)", sourceID: config.id, remoteID: id, kind: kind, title: title,
+                         posterURL: image(id, "Primary", tag: J.str(tags?["Primary"])) ?? image(J.str(d["AlbumId"]) ?? id, "Primary", tag: J.str(d["AlbumPrimaryImageTag"])),
+                         backdropURL: image(id, "Backdrop", tag: backdrop),
+                         categoryID: category, rating: J.double(d["CommunityRating"]), year: J.str(d["ProductionYear"]),
+                         plot: J.str(d["Overview"]), containerExtension: type == "Audio" ? nil : "m3u8",
+                         streamURL: kind == .series ? nil : streamURL(id: id, type: type))
+    }
+
+    private static let fields = "Overview,ProductionYear,CommunityRating,PrimaryImageAspectRatio"
+
+    // MARK: MediaSource
+
+    func validate() async throws -> AccountInfo? {
+        try await login()
+        let info = try? await request("System/Info/Public") as? [String: Any]
+        return AccountInfo(status: J.str(info?["ServerName"]).map { "Jellyfin · \($0)" } ?? "Jellyfin")
+    }
+
+    func categories(kind: MediaKind) async throws -> [MediaCategory] {
+        try await login()
+        guard let uid = userID else { return [] }
+        var out: [MediaCategory] = []
+        let views = J.array((try await request("Users/\(uid)/Views") as? [String: Any])?["Items"])
+        for v in views {
+            guard let id = J.str(v["Id"]), let name = J.str(v["Name"]) else { continue }
+            let ct = J.str(v["CollectionType"]) ?? "mixed"
+            if ["music", "playlists", "livetv", "books", "photos", "boxsets"].contains(ct) { continue }
+            let k: MediaKind = ct == "tvshows" ? .series : .movie
+            if k == kind { out.append(MediaCategory(sourceID: config.id, remoteID: "lib|\(ct)|\(id)", kind: k, name: name)) }
+        }
+        if kind == .movie {
+            for p in try await playlists() {
+                out.append(MediaCategory(sourceID: config.id, remoteID: "pl||\(p.id)", kind: .movie, name: "Lista: \(p.name)"))
+            }
+        }
+        return out
+    }
+
+    /// Listas de reproducción del usuario en Jellyfin.
+    func playlists() async throws -> [(id: String, name: String)] {
+        try await login()
+        guard let uid = userID else { return [] }
+        let json = try await request("Users/\(uid)/Items", ["IncludeItemTypes": "Playlist", "Recursive": "true", "SortBy": "SortName"])
+        return J.array((json as? [String: Any])?["Items"]).compactMap { d in
+            guard let id = J.str(d["Id"]), let name = J.str(d["Name"]) else { return nil }
+            return (id, name)
+        }
+    }
+
+    func items(in category: MediaCategory) async throws -> [MediaItem] {
+        if let c = cache[category.remoteID] { return c }
+        try await login()
+        guard let uid = userID else { return [] }
+        let parts = category.remoteID.components(separatedBy: "|")
+        guard parts.count == 3 else { return [] }
+        let json: Any
+        if parts[0] == "pl" {
+            json = try await request("Playlists/\(parts[2])/Items", ["UserId": uid, "Fields": Self.fields])
+        } else {
+            let types = parts[1] == "movies" ? "Movie" : parts[1] == "tvshows" ? "Series" : "Movie,Video,MusicVideo,Episode"
+            json = try await request("Users/\(uid)/Items", ["ParentId": parts[2], "Recursive": "true", "IncludeItemTypes": types,
+                                                             "SortBy": "DateCreated,SortName", "SortOrder": "Descending",
+                                                             "Fields": Self.fields, "Limit": "500"])
+        }
+        let list = J.array((json as? [String: Any])?["Items"]).compactMap { item($0, category: category.remoteID) }
+        cache[category.remoteID] = list
+        return list
+    }
+
+    /// Elementos de una lista de Jellyfin para la pestaña Música.
+    func playlistItems(_ id: String) async throws -> [MediaItem] {
+        try await items(in: MediaCategory(sourceID: config.id, remoteID: "pl||\(id)", kind: .movie, name: ""))
+    }
+
+    func detail(for item: MediaItem) async throws -> MediaDetail {
+        guard item.kind == .series else { return MediaDetail(item: item) }
+        try await login()
+        let json = try await request("Shows/\(item.remoteID)/Episodes", ["UserId": userID ?? "", "Fields": "Overview"])
+        var seasons: [Int: [Episode]] = [:]
+        for e in J.array((json as? [String: Any])?["Items"]) {
+            guard let id = J.str(e["Id"]) else { continue }
+            let s = J.int(e["ParentIndexNumber"]) ?? 1
+            let n = J.int(e["IndexNumber"]) ?? (seasons[s]?.count ?? 0) + 1
+            let tag = J.str(J.dict(e["ImageTags"])?["Primary"])
+            seasons[s, default: []].append(Episode(id: id, season: s, number: n, title: J.str(e["Name"]) ?? "Episodio \(n)",
+                                                   plot: J.str(e["Overview"]), stillURL: image(id, "Primary", tag: tag),
+                                                   streamURL: streamURL(id: id, type: "Episode")))
+        }
+        return MediaDetail(item: item, seasons: seasons)
+    }
+
+    /// Pide a Jellyfin que escanee las bibliotecas (tras una descarga).
+    func refreshLibrary() async {
+        do {
+            try await login()
+            _ = try await request("Library/Refresh", method: "POST")
+        } catch {}
+    }
+
+    func search(_ query: String) async throws -> [MediaItem] {
+        try await login()
+        guard let uid = userID else { return [] }
+        let json = try await request("Users/\(uid)/Items", ["SearchTerm": query, "Recursive": "true", "Limit": "60",
+                                                            "IncludeItemTypes": "Movie,Series,Video,MusicVideo,Audio", "Fields": Self.fields])
+        return J.array((json as? [String: Any])?["Items"]).compactMap { item($0, category: nil) }
+    }
+}

@@ -1,0 +1,89 @@
+name: Build Desktop
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: ["desktop/**", ".github/workflows/build-desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/build-desktop.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Instalador ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: ""
+          - name: Mac (Intel y Apple Silicon)
+            os: macos-15
+            args: "--target universal-apple-darwin"
+          - name: Linux
+            os: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libgtk-3-dev rpm
+
+      - run: npm ci
+
+      - name: Compilar y publicar
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          args: ${{ matrix.args }}
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('desktop-build-{0}', github.run_number) || '') }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('JustWatch {0}', github.ref_name) || format('JustWatch escritorio build {0}', github.run_number) }}
+          releaseBody: "Instaladores de JustWatch: Windows (.msi / .exe), Mac (.dmg), Linux (.AppImage / .deb / .rpm) y el .ipa del iPhone. Sin firmar: en Mac, clic derecho → Abrir la primera vez."
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+      - name: Subir instaladores como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: JustWatch-${{ runner.os }}
+          path: |
+            desktop/src-tauri/target/**/release/bundle/msi/*.msi
+            desktop/src-tauri/target/**/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/**/release/bundle/dmg/*.dmg
+            desktop/src-tauri/target/**/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/**/release/bundle/deb/*.deb
+            desktop/src-tauri/target/**/release/bundle/rpm/*.rpm
+          if-no-files-found: warn

@@ -1,0 +1,82 @@
+name: Build IPA
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths-ignore: ["desktop/**", ".github/workflows/build-desktop.yml"]
+  pull_request:
+    paths-ignore: ["desktop/**", ".github/workflows/build-desktop.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Compilar .ipa sin firmar
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Generar proyecto
+        run: xcodegen generate
+
+      - name: Compilar
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project JustWatch.xcodeproj \
+            -scheme JustWatch \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|will never)|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
+
+      - name: Empaquetar .ipa
+        run: |
+          APP="build/Build/Products/Release-iphoneos/JustWatch.app"
+          test -d "$APP"
+          mkdir -p dist/Payload
+          cp -R "$APP" dist/Payload/
+          cd dist && zip -qry JustWatch.ipa Payload && rm -rf Payload
+          ls -lh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JustWatch-ipa
+          path: dist/JustWatch.ipa
+          retention-days: 30
+
+      # Cada compilación queda como release descargable desde el iPhone.
+      - name: Publicar release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          name: JustWatch ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build {0}', github.run_number) }} (${{ github.ref_name }})
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          make_latest: true
+          body: |
+            .ipa sin firmar compilado desde `${{ github.ref_name }}` (${{ github.sha }}).
+            Instálalo con SideStore, Sideloadly o Feather.
+          files: dist/JustWatch.ipa

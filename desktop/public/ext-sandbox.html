@@ -1,0 +1,330 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body>
+<script>
+/*
+ * Entorno aislado para extensiones JavaScript de Mangayomi.
+ * Este iframe va con sandbox="allow-scripts" (origen opaco), así que las
+ * extensiones no pueden tocar la app ni sus sesiones. Todo el HTTP pasa por
+ * la ventana principal con postMessage.
+ */
+(() => {
+  "use strict";
+  const parentWin = window.parent;
+  let seq = 0;
+  const pending = new Map();
+  const exts = new Map(); // id -> { inst, prefs, source }
+
+  const send = (msg) => parentWin.postMessage(msg, "*");
+
+  function http(method, url, headers, body) {
+    return new Promise((resolve, reject) => {
+      const reqId = ++seq;
+      pending.set(reqId, { resolve, reject });
+      send({ type: "http", reqId, req: { method, url: String(url), headers: normHeaders(headers), body: body == null ? null : typeof body === "string" ? body : JSON.stringify(body) } });
+    });
+  }
+  function normHeaders(h) {
+    const out = {};
+    if (h && typeof h === "object") for (const [k, v] of Object.entries(h)) if (v != null) out[k] = String(v);
+    return out;
+  }
+
+  // ---------- Helpers de texto ----------
+  const def = (name, fn) => Object.defineProperty(String.prototype, name, { value: fn, configurable: true, writable: true });
+  def("substringAfter", function (p) { const i = this.indexOf(p); return i < 0 ? String(this) : this.slice(i + p.length); });
+  def("substringAfterLast", function (p) { const i = this.lastIndexOf(p); return i < 0 ? String(this) : this.slice(i + p.length); });
+  def("substringBefore", function (p) { const i = this.indexOf(p); return i < 0 ? String(this) : this.slice(0, i); });
+  def("substringBeforeLast", function (p) { const i = this.lastIndexOf(p); return i < 0 ? String(this) : this.slice(0, i); });
+  def("substringBetween", function (a, b) { return this.substringAfter(a).substringBefore(b); });
+
+  // ---------- DOM al estilo de Mangayomi ----------
+  class MElement {
+    constructor(el) { this._e = el; }
+    get text() { return (this._e.textContent || "").trim(); }
+    get outerHtml() { return this._e.outerHTML; }
+    get innerHtml() { return this._e.innerHTML; }
+    get className() { return this._e.className || ""; }
+    get localName() { return this._e.localName; }
+    get namespaceUri() { return this._e.namespaceURI; }
+    get getSrc() { return this._e.getAttribute("src") || ""; }
+    get getHref() { return this._e.getAttribute("href") || ""; }
+    get getDataSrc() { return this._e.getAttribute("data-src") || ""; }
+    get getImg() { const i = this._e.querySelector("img"); return i ? (i.getAttribute("data-src") || i.getAttribute("src") || "") : ""; }
+    get children() { return [...this._e.children].map((c) => new MElement(c)); }
+    get parent() { return this._e.parentElement ? new MElement(this._e.parentElement) : null; }
+    get previousElementSibling() { const p = this._e.previousElementSibling; return p ? new MElement(p) : null; }
+    get nextElementSibling() { const n = this._e.nextElementSibling; return n ? new MElement(n) : null; }
+    attr(name) { return this._e.getAttribute(name) ?? ""; }
+    hasAttr(name) { return this._e.hasAttribute(name); }
+    select(sel) { return safeAll(this._e, sel); }
+    selectFirst(sel) { return safeOne(this._e, sel); }
+    xpath(x) { return xpathAll(this._e, x); }
+    xpathFirst(x) { return xpathAll(this._e, x)[0] ?? ""; }
+    getElementsByClassName(c) { return [...this._e.getElementsByClassName(c)].map((e) => new MElement(e)); }
+    getElementsByTagName(t) { return [...this._e.getElementsByTagName(t)].map((e) => new MElement(e)); }
+    getElementById(id) { const e = this._e.querySelector("#" + CSS.escape(id)); return e ? new MElement(e) : null; }
+  }
+  // Soporta ":contains()" de jsoup de forma sencilla.
+  function fixSel(sel) { return String(sel).replace(/:contains\((["']?)(.*?)\1\)/g, (_, q, t) => `[data-jw-contains="${t}"]`); }
+  function markContains(root, sel) {
+    const m = [...String(sel).matchAll(/:contains\((["']?)(.*?)\1\)/g)];
+    if (!m.length) return;
+    for (const [, , t] of m) root.querySelectorAll("*").forEach((e) => { if ((e.textContent || "").includes(t)) e.setAttribute("data-jw-contains", t); });
+  }
+  function safeAll(root, sel) {
+    try { markContains(root, sel); return [...root.querySelectorAll(fixSel(sel))].map((e) => new MElement(e)); } catch { return []; }
+  }
+  function safeOne(root, sel) {
+    try { markContains(root, sel); const e = root.querySelector(fixSel(sel)); return e ? new MElement(e) : null; } catch { return null; }
+  }
+  function xpathAll(root, x) {
+    try {
+      const doc = root.ownerDocument || root;
+      const r = doc.evaluate(x, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+      const out = [];
+      for (let i = 0; i < r.snapshotLength; i++) {
+        const n = r.snapshotItem(i);
+        out.push(n.nodeType === 1 ? n.textContent.trim() : (n.nodeValue ?? n.textContent ?? "").trim());
+      }
+      return out;
+    } catch { return []; }
+  }
+  class Document extends MElement {
+    constructor(html) {
+      const doc = new DOMParser().parseFromString(String(html ?? ""), "text/html");
+      super(doc.documentElement);
+      this._d = doc;
+    }
+    get body() { return new MElement(this._d.body); }
+    get head() { return new MElement(this._d.head); }
+    get documentElement() { return new MElement(this._d.documentElement); }
+    select(sel) { return safeAll(this._d, sel); }
+    selectFirst(sel) { return safeOne(this._d, sel); }
+    xpath(x) { return xpathAll(this._d, x); }
+    xpathFirst(x) { return xpathAll(this._d, x)[0] ?? ""; }
+  }
+
+  // ---------- Cliente HTTP ----------
+  class Client {
+    constructor(opts) { this.opts = opts || {}; }
+    _do(method, url, headers, body) {
+      return http(method, url, headers, body).then((r) => ({ body: r.body, statusCode: r.statusCode, headers: r.headers, request: { url: r.url, headers: normHeaders(headers) } }));
+    }
+    get(url, headers) { return this._do("GET", url, headers); }
+    head(url, headers) { return this._do("HEAD", url, headers); }
+    post(url, headers, body) { return this._do("POST", url, headers, body); }
+    put(url, headers, body) { return this._do("PUT", url, headers, body); }
+    patch(url, headers, body) { return this._do("PATCH", url, headers, body); }
+    delete(url, headers, body) { return this._do("DELETE", url, headers, body); }
+  }
+
+  // ---------- Utilidades ----------
+  function unpackJs(packed) {
+    try {
+      const m = String(packed).match(/}\s*\('(.*)',\s*(\d+|\[\]),\s*(\d+),\s*'(.*?)'\.split\('\|'\)/s);
+      if (!m) return packed;
+      let [, p, a, c, k] = m;
+      a = parseInt(a) || 62; c = parseInt(c); k = k.split("|");
+      const e = (n) => (n < a ? "" : e(Math.floor(n / a))) + ((n = n % a) > 35 ? String.fromCharCode(n + 29) : n.toString(36));
+      const dict = {};
+      while (c--) dict[e(c)] = k[c] || e(c);
+      return p.replace(/\b\w+\b/g, (w) => (w in dict ? dict[w] : w)).replace(/\\'/g, "'");
+    } catch { return packed; }
+  }
+  function unpackJsAndCombine(s) {
+    const blocks = String(s).match(/eval\(function\(p,a,c,k,e,(?:r|d)\)[\s\S]*?\.split\('\|'\)[^)]*\)\)/g) || [];
+    return blocks.map(unpackJs).join(" ");
+  }
+  function getUrlWithoutDomain(u) { try { const x = new URL(u); return x.pathname + x.search + x.hash; } catch { return u; } }
+  function parseDates(values, format, locale) {
+    return (values || []).map((v) => { const t = Date.parse(v); return String(isNaN(t) ? Date.now() : t); });
+  }
+  function deobfuscateJsPassword(s) { return s; }
+
+  // ---------- Extractores (lo que Mangayomi trae hecho en Dart) ----------
+  const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const get = (url, headers) => http("GET", url, { "User-Agent": UA, ...(headers || {}) });
+  const origin = (u) => { try { return new URL(u).origin; } catch { return ""; } };
+  const vid = (url, quality, headers) => ({ url, originalUrl: url, quality, headers: headers || {} });
+
+  async function hlsVariants(m3u8, prefix, headers) {
+    try {
+      const r = await get(m3u8, headers);
+      const lines = r.body.split(/\r?\n/);
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/RESOLUTION=\d+x(\d+)/);
+        if (m && lines[i + 1] && !lines[i + 1].startsWith("#")) out.push(vid(new URL(lines[i + 1], m3u8).href, `${prefix} ${m[1]}p`, headers));
+      }
+      return [vid(m3u8, `${prefix} Auto`, headers), ...out];
+    } catch { return [vid(m3u8, `${prefix} Auto`, headers)]; }
+  }
+
+  async function voeExtractor(url, prefix = "Voe") {
+    try {
+      let r = await get(url);
+      const redirect = r.body.match(/window\.location\.href\s*=\s*'([^']+)'/);
+      if (redirect) r = await get(redirect[1]);
+      const hls = r.body.match(/'hls'\s*:\s*'([^']+)'/) || r.body.match(/"hls"\s*:\s*"([^"]+)"/);
+      if (hls) { let u = hls[1]; if (!u.startsWith("http")) u = atob(u); return hlsVariants(u, prefix, {}); }
+      const mp4 = r.body.match(/'mp4'\s*:\s*'([^']+)'/);
+      if (mp4) return [vid(mp4[1], prefix)];
+    } catch {}
+    return [];
+  }
+  async function doodExtractor(url, quality = "Doodstream") {
+    try {
+      const u = url.replace(/\/(d|e)\//, "/e/");
+      const r = await get(u);
+      const host = origin(r.url || u);
+      const pass = r.body.match(/\/pass_md5\/[^'"]+/);
+      if (!pass) return [];
+      const token = pass[0].split("/").pop();
+      const base = (await get(host + pass[0], { Referer: u })).body;
+      let rnd = ""; const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+      for (let i = 0; i < 10; i++) rnd += chars[Math.floor(Math.random() * chars.length)];
+      return [vid(`${base}${rnd}?token=${token}&expiry=${Date.now()}`, quality, { Referer: host + "/" })];
+    } catch { return []; }
+  }
+  async function packedM3u8(url, prefix, headers) {
+    try {
+      const r = await get(url, headers);
+      let body = r.body;
+      if (body.includes("eval(function(p,a,c,k,e")) body = unpackJsAndCombine(body) || body;
+      const m = body.match(/(?:file|src)\s*:\s*["']([^"']+\.m3u8[^"']*)["']/) || body.match(/["'](https?:[^"']+\.m3u8[^"']*)["']/);
+      if (m) return hlsVariants(m[1], prefix, { Referer: origin(url) + "/" });
+      const mp4 = body.match(/(?:file|src)\s*:\s*["']([^"']+\.mp4[^"']*)["']/);
+      if (mp4) return [vid(mp4[1], prefix, { Referer: origin(url) + "/" })];
+    } catch {}
+    return [];
+  }
+  const streamWishExtractor = (url, prefix = "StreamWish") => packedM3u8(url, prefix);
+  const filemoonExtractor = (url, prefix = "Filemoon", suffix = "") => packedM3u8(url, prefix + suffix);
+  const vidHideExtractor = (url, prefix = "VidHide") => packedM3u8(url, prefix);
+  const vidBomExtractor = (url) => packedM3u8(url, "VidBom");
+  const myTvExtractor = (url) => packedM3u8(url, "MyTV");
+  async function mp4UploadExtractor(url, headers, prefix = "", suffix = "") {
+    try {
+      const r = await get(url, headers);
+      const m = r.body.match(/src:\s*"([^"]+\.mp4)"/) || r.body.match(/player\.src\("([^"]+)"/);
+      if (m) return [vid(m[1], `${prefix}Mp4Upload${suffix}`, { Referer: "https://www.mp4upload.com/" })];
+    } catch {}
+    return [];
+  }
+  async function yourUploadExtractor(url, headers, name = "YourUpload", prefix = "") {
+    try {
+      const r = await get(url, { Referer: "https://www.yourupload.com/", ...(headers || {}) });
+      const m = r.body.match(/file\s*:\s*'([^']+)'/);
+      if (m) return [vid(m[1], `${prefix}${name}`, { Referer: "https://www.yourupload.com/" })];
+    } catch {}
+    return [];
+  }
+  async function streamTapeExtractor(url, quality = "StreamTape") {
+    try {
+      const r = await get(url);
+      const m = r.body.match(/document\.getElementById\('robotlink'\)\.innerHTML = '([^']+)'\s*\+\s*\('([^']+)'\)\.substring\((\d+)\)/);
+      if (m) return [vid("https:" + m[1] + m[2].substring(Number(m[3])), quality)];
+    } catch {}
+    return [];
+  }
+  async function sendVidExtractor(url, headers, prefix = "") {
+    try {
+      const r = await get(url, headers);
+      const m = r.body.match(/<source[^>]+src="([^"]+)"/) || r.body.match(/var video_source = "([^"]+)"/);
+      if (m) return m[1].includes(".m3u8") ? hlsVariants(m[1], prefix + "Sendvid", {}) : [vid(m[1], prefix + "Sendvid")];
+    } catch {}
+    return [];
+  }
+  async function okruExtractor(url) {
+    try {
+      const r = await get(url);
+      const m = r.body.match(/data-options="([^"]+)"/);
+      if (!m) return [];
+      const opts = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+      const meta = JSON.parse(opts.flashvars.metadata);
+      if (meta.hlsManifestUrl) return hlsVariants(meta.hlsManifestUrl, "Okru", {});
+      return (meta.videos || []).map((v) => vid(v.url, `Okru ${v.name}`));
+    } catch { return []; }
+  }
+  const unsupported = async () => [];
+  const extractorGlobals = {
+    voeExtractor, doodExtractor, streamWishExtractor, filemoonExtractor, vidHideExtractor, vidBomExtractor, myTvExtractor,
+    mp4UploadExtractor, yourUploadExtractor, streamTapeExtractor, sendVidExtractor, okruExtractor,
+    gogoCdnExtractor: unsupported, quarkVideosExtractor: unsupported, ucVideosExtractor: unsupported,
+    streamlareExtractor: unsupported, sibnetExtractor: unsupported, rapidCloudExtractor: unsupported, megaCloudExtractor: unsupported,
+  };
+
+  // ---------- Carga de extensiones ----------
+  function load(id, code, source, stored) {
+    const box = { inst: null, stored: stored || {} };
+    function prefDefault(key) {
+      try {
+        const list = box.inst?.getSourcePreferences?.() || [];
+        const p = list.find((x) => x.key === key);
+        if (!p) return null;
+        if (p.listPreference) return p.listPreference.entryValues?.[p.listPreference.valueIndex ?? 0] ?? null;
+        if (p.switchPreferenceCompat) return p.switchPreferenceCompat.value;
+        if (p.checkBoxPreference) return p.checkBoxPreference.value;
+        if (p.multiSelectListPreference) return p.multiSelectListPreference.values;
+        if (p.editTextPreference) return p.editTextPreference.value ?? p.editTextPreference.text;
+      } catch {}
+      return null;
+    }
+    class SharedPreferences {
+      get(key) { return key in box.stored ? box.stored[key] : prefDefault(key); }
+      getString(key, d) { const v = this.get(key); return v == null ? d : v; }
+      setString(key, v) { box.stored[key] = v; send({ type: "prefset", id, key, value: v }); }
+    }
+    class MProvider { get source() { return source; } }
+    const globals = {
+      MProvider, Client, Document, Element: MElement, SharedPreferences,
+      unpackJs, unpackJsAndCombine, getUrlWithoutDomain, parseDates, deobfuscateJsPassword,
+      ...extractorGlobals,
+    };
+    const names = Object.keys(globals);
+    const fn = new Function(...names, `${code}\n;return { sources: typeof mangayomiSources !== "undefined" ? mangayomiSources : [], Ext: DefaultExtension };`);
+    const { Ext } = fn(...names.map((n) => globals[n]));
+    box.inst = new Ext();
+    exts.set(id, box);
+    let prefs = [];
+    try { prefs = box.inst.getSourcePreferences?.() || []; } catch {}
+    let filters = [];
+    try { filters = box.inst.getFilterList?.() || []; } catch {}
+    return { prefs, filters };
+  }
+
+  window.addEventListener("message", async (ev) => {
+    if (ev.source !== parentWin) return;
+    const m = ev.data || {};
+    if (m.type === "httpres") {
+      const p = pending.get(m.reqId);
+      if (!p) return;
+      pending.delete(m.reqId);
+      m.error ? p.reject(new Error(m.error)) : p.resolve(m.res);
+      return;
+    }
+    if (m.type === "load") {
+      try { send({ type: "result", callId: m.callId, ok: true, value: load(m.id, m.code, m.source, m.prefs) }); }
+      catch (e) { send({ type: "result", callId: m.callId, ok: false, error: String(e && e.message || e) }); }
+      return;
+    }
+    if (m.type === "call") {
+      try {
+        const box = exts.get(m.id);
+        if (!box) throw new Error("Extensión no cargada");
+        const f = box.inst[m.method];
+        if (typeof f !== "function") throw new Error(`La extensión no tiene ${m.method}`);
+        const value = await f.apply(box.inst, m.args || []);
+        send({ type: "result", callId: m.callId, ok: true, value: JSON.parse(JSON.stringify(value ?? null)) });
+      } catch (e) {
+        send({ type: "result", callId: m.callId, ok: false, error: String(e && e.message || e) });
+      }
+    }
+  });
+  send({ type: "ready" });
+})();
+</script>
+</body>
+</html>

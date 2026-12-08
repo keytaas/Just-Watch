@@ -1,0 +1,344 @@
+//! Descargas a la carpeta de importación (compartida por Samba), descompresión
+//! en la biblioteca de Jellyfin y escaneo de la biblioteca por su API.
+
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, Emitter, State};
+use tokio::io::AsyncWriteExt;
+
+#[derive(Default)]
+pub struct Downloads {
+    cancel: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadRequest {
+    pub id: String,
+    pub url: String,
+    pub file_name: String,
+    pub referer: Option<String>,
+    /// Subcarpeta dentro de la biblioteca, p. ej. "Anime/Frieren".
+    pub subfolder: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportConfig {
+    pub import_dir: String,
+    pub library_dir: Option<String>,
+    pub extract: bool,
+    pub delete_archive: bool,
+    pub move_videos: bool,
+    pub seven_zip: Option<String>,
+    pub jellyfin_url: Option<String>,
+    pub jellyfin_key: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    id: String,
+    stage: &'static str,
+    received: u64,
+    total: Option<u64>,
+    speed: f64,
+    message: Option<String>,
+    path: Option<String>,
+}
+
+fn emit(app: &AppHandle, p: Progress) {
+    let _ = app.emit("download://progress", p);
+}
+
+fn sanitize(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c })
+        .collect();
+    let t = cleaned.trim().trim_end_matches('.').to_string();
+    if t.is_empty() { "descarga".into() } else { t }
+}
+
+fn archive_kind(path: &Path) -> Option<&'static str> {
+    let n = path.file_name()?.to_string_lossy().to_lowercase();
+    if n.ends_with(".zip") || n.ends_with(".cbz") {
+        Some("zip")
+    } else if n.ends_with(".7z") {
+        Some("7z")
+    } else if n.ends_with(".rar")
+        || n.ends_with(".cbr")
+        || n.ends_with(".tar")
+        || n.ends_with(".tar.gz")
+        || n.ends_with(".tgz")
+        || n.ends_with(".tar.xz")
+    {
+        Some("external")
+    } else {
+        None
+    }
+}
+
+fn find_seven_zip(custom: Option<&str>) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = vec![];
+    if let Some(c) = custom.filter(|c| !c.trim().is_empty()) {
+        candidates.push(c.into());
+    }
+    for p in [
+        r"C:\Program Files\7-Zip\7z.exe",
+        r"C:\Program Files (x86)\7-Zip\7z.exe",
+        "/opt/homebrew/bin/7zz",
+        "/opt/homebrew/bin/7z",
+        "/usr/local/bin/7zz",
+        "/usr/local/bin/7z",
+        "/usr/bin/7z",
+    ] {
+        candidates.push(p.into());
+    }
+    if let Some(found) = candidates.into_iter().find(|p| p.exists()) {
+        return Some(found);
+    }
+    for name in ["7z", "7zz", "unar"] {
+        if std::process::Command::new(name).arg("--help").output().is_ok() {
+            return Some(name.into());
+        }
+    }
+    None
+}
+
+fn stem(path: &Path) -> String {
+    let n = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let lower = n.to_lowercase();
+    for ext in [".tar.gz", ".tar.xz", ".part1.rar", ".part01.rar", ".zip", ".cbz", ".7z", ".rar", ".cbr", ".tar", ".tgz"] {
+        if lower.ends_with(ext) {
+            return n[..n.len() - ext.len()].to_string();
+        }
+    }
+    n
+}
+
+fn extract(archive: &Path, dest: &Path, seven_zip: Option<&str>) -> Result<(), String> {
+    std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    match archive_kind(archive) {
+        Some("zip") => {
+            let f = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+            let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
+            z.extract(dest).map_err(|e| e.to_string())
+        }
+        Some("7z") if find_seven_zip(seven_zip).is_none() => {
+            sevenz_rust2::decompress_file(archive, dest).map_err(|e| e.to_string())
+        }
+        _ => {
+            let exe = find_seven_zip(seven_zip)
+                .ok_or("Para RAR/TAR hace falta 7-Zip. Instálelo o indique su ruta en Ajustes.")?;
+            let mut cmd = std::process::Command::new(&exe);
+            if exe.to_string_lossy().ends_with("unar") {
+                cmd.arg("-f").arg("-o").arg(dest).arg(archive);
+            } else {
+                cmd.arg("x").arg("-y").arg(format!("-o{}", dest.display())).arg(archive);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000); // sin ventana de consola
+            }
+            let out = cmd.output().map_err(|e| e.to_string())?;
+            if out.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+            }
+        }
+    }
+}
+
+/// Mueve un archivo; si están en discos distintos (Samba ↔ local) copia y borra.
+fn move_file(from: &Path, to: &Path) -> Result<(), String> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(from, to).map_err(|e| e.to_string())?;
+    std::fs::remove_file(from).map_err(|e| e.to_string())
+}
+
+pub async fn jellyfin_refresh(url: &str, key: &str) -> Result<(), String> {
+    let base = url.trim_end_matches('/');
+    let r = reqwest::Client::new()
+        .post(format!("{base}/Library/Refresh"))
+        .header("X-Emby-Token", key)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if r.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!("Jellyfin respondió {}", r.status()))
+    }
+}
+
+#[tauri::command]
+pub async fn jellyfin_test(url: String, key: String) -> Result<serde_json::Value, String> {
+    let base = url.trim_end_matches('/');
+    let r = reqwest::Client::new()
+        .get(format!("{base}/System/Info"))
+        .header("X-Emby-Token", key)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(format!("Jellyfin respondió {}", r.status()));
+    }
+    r.json().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn jellyfin_scan(url: String, key: String) -> Result<(), String> {
+    jellyfin_refresh(&url, &key).await
+}
+
+#[tauri::command]
+pub fn check_folder(path: String) -> Result<bool, String> {
+    let p = Path::new(&path);
+    if !p.is_dir() {
+        return Ok(false);
+    }
+    let probe = p.join(".justwatch-test");
+    std::fs::write(&probe, b"ok").map_err(|e| format!("Sin permiso de escritura: {e}"))?;
+    let _ = std::fs::remove_file(probe);
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn cancel_download(id: String, state: State<'_, Downloads>) {
+    if let Some(flag) = state.cancel.lock().unwrap().get(&id) {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+pub fn start_download(
+    app: AppHandle,
+    state: State<'_, Downloads>,
+    req: DownloadRequest,
+    cfg: ImportConfig,
+) -> Result<(), String> {
+    let flag = Arc::new(AtomicBool::new(false));
+    state.cancel.lock().unwrap().insert(req.id.clone(), flag.clone());
+    tauri::async_runtime::spawn(async move {
+        let id = req.id.clone();
+        if let Err(e) = run(&app, req, cfg, flag).await {
+            emit(&app, Progress { id, stage: "error", received: 0, total: None, speed: 0.0, message: Some(e), path: None });
+        }
+    });
+    Ok(())
+}
+
+async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: Arc<AtomicBool>) -> Result<(), String> {
+    let id = req.id.clone();
+    let import_dir = PathBuf::from(&cfg.import_dir);
+    tokio::fs::create_dir_all(&import_dir)
+        .await
+        .map_err(|e| format!("No puedo abrir la carpeta de importación: {e}"))?;
+
+    let client = reqwest::Client::builder().user_agent(crate::proxy::UA).build().map_err(|e| e.to_string())?;
+    let mut rq = client.get(&req.url);
+    if let Some(r) = &req.referer {
+        rq = rq.header("Referer", r);
+    }
+    let resp = rq.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("El servidor respondió {}", resp.status()));
+    }
+    let total = resp.content_length();
+    let final_name = sanitize(&req.file_name);
+    let target = import_dir.join(&final_name);
+    let part = import_dir.join(format!("{final_name}.part"));
+    let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+
+    let mut received: u64 = 0;
+    let mut stream = resp.bytes_stream();
+    let started = Instant::now();
+    let mut last = Instant::now() - Duration::from_secs(1);
+    while let Some(chunk) = stream.next().await {
+        if cancel.load(Ordering::Relaxed) {
+            drop(file);
+            let _ = tokio::fs::remove_file(&part).await;
+            emit(app, Progress { id, stage: "cancelled", received, total, speed: 0.0, message: None, path: None });
+            return Ok(());
+        }
+        let chunk = chunk.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        received += chunk.len() as u64;
+        if last.elapsed() > Duration::from_millis(300) {
+            last = Instant::now();
+            let speed = received as f64 / started.elapsed().as_secs_f64().max(0.001);
+            emit(app, Progress { id: id.clone(), stage: "downloading", received, total, speed, message: None, path: None });
+        }
+    }
+    file.flush().await.map_err(|e| e.to_string())?;
+    drop(file);
+    tokio::fs::rename(&part, &target).await.map_err(|e| e.to_string())?;
+
+    let library = cfg.library_dir.clone().filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    let mut dest_base = library.clone().unwrap_or_else(|| import_dir.clone());
+    if let Some(sub) = req.subfolder.as_deref().filter(|s| !s.trim().is_empty()) {
+        for piece in sub.split(['/', '\\']) {
+            dest_base = dest_base.join(sanitize(piece));
+        }
+    }
+
+    let mut final_path = target.clone();
+    if cfg.extract && archive_kind(&target).is_some() {
+        emit(app, Progress { id: id.clone(), stage: "extracting", received, total, speed: 0.0, message: None, path: None });
+        let dest = dest_base.join(sanitize(&stem(&target)));
+        let (t, d, sz) = (target.clone(), dest.clone(), cfg.seven_zip.clone());
+        tokio::task::spawn_blocking(move || extract(&t, &d, sz.as_deref()))
+            .await
+            .map_err(|e| e.to_string())??;
+        if cfg.delete_archive {
+            let _ = tokio::fs::remove_file(&target).await;
+        }
+        final_path = dest;
+    } else if cfg.move_videos && library.is_some() {
+        emit(app, Progress { id: id.clone(), stage: "moving", received, total, speed: 0.0, message: None, path: None });
+        let dest = dest_base.join(&final_name);
+        let (f, t) = (target.clone(), dest.clone());
+        tokio::task::spawn_blocking(move || move_file(&f, &t))
+            .await
+            .map_err(|e| e.to_string())??;
+        final_path = dest;
+    }
+
+    let mut message = None;
+    if let (Some(url), Some(key)) = (cfg.jellyfin_url.as_deref(), cfg.jellyfin_key.as_deref()) {
+        if !url.trim().is_empty() && !key.trim().is_empty() {
+            emit(app, Progress { id: id.clone(), stage: "scanning", received, total, speed: 0.0, message: None, path: None });
+            if let Err(e) = jellyfin_refresh(url, key).await {
+                message = Some(format!("Descargado, pero el escaneo de Jellyfin falló: {e}"));
+            }
+        }
+    }
+    emit(app, Progress {
+        id,
+        stage: "done",
+        received,
+        total,
+        speed: 0.0,
+        message,
+        path: Some(final_path.to_string_lossy().to_string()),
+    });
+    Ok(())
+}

@@ -1,0 +1,166 @@
+import { motion } from "framer-motion";
+import { ArrowLeft, LogIn, LogOut, Music2, RefreshCw, ThumbsUp } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Empty, PageWrap, Spinner, Tabs } from "../components/common";
+import { openExternal } from "../lib/native";
+import { errText, toast } from "../lib/ui";
+import { account, history, liked, playlists, playlistSongs, rate, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
+
+const likedIds = new Set<string>();
+
+function LikeButton({ id }: { id: string }) {
+  const [on, setOn] = useState(likedIds.has(id));
+  const toggle = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !on;
+    setOn(next);
+    try {
+      await rate(id, next);
+      if (next) likedIds.add(id); else likedIds.delete(id);
+    } catch (x) {
+      setOn(!next);
+      toast(errText(x), "err");
+    }
+  };
+  return (
+    <motion.button className="icon-btn" style={{ width: 32, height: 32 }} whileTap={{ scale: 0.8 }} onClick={toggle} title={on ? "Quitar «Me gusta»" : "Me gusta"}>
+      <ThumbsUp size={14} fill={on ? "var(--accent)" : "none"} color={on ? "var(--accent)" : "currentColor"} />
+    </motion.button>
+  );
+}
+
+function SongList({ songs }: { songs: Song[] }) {
+  let lastGroup: string | undefined;
+  return (
+    <div>
+      {songs.map((s, i) => {
+        const head = s.group && s.group !== lastGroup ? s.group : null;
+        lastGroup = s.group;
+        return (
+          <div key={s.videoId + i}>
+            {head && <div className="nav-label" style={{ paddingLeft: 10 }}>{head}</div>}
+            <motion.div className="song" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => openExternal(`https://music.youtube.com/watch?v=${s.videoId}`)}>
+              <span className="n">{i + 1}</span>
+              <img src={s.thumb} alt="" referrerPolicy="no-referrer" />
+              <div style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.artist}{s.album ? ` · ${s.album}` : ""}</small></div>
+              <small className="muted">{s.duration}</small>
+              <LikeButton id={s.videoId} />
+            </motion.div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Login() {
+  const [manual, setManual] = useState(false);
+  const [cookies, setCookies] = useState("");
+  return (
+    <Empty icon="♪(´▽｀)" title="Conecte su YouTube Music">
+      <span style={{ maxWidth: 460 }}>Se abrirá una ventanita de Google. Inicie sesión una vez y JustWatch guardará la sesión para leer su historial y sus «Me gusta».</span>
+      <button className="btn primary" onClick={() => ytmLogin().catch((e) => toast(errText(e), "err"))}><LogIn size={16} /> Iniciar sesión</button>
+      <button className="link" onClick={() => setManual(!manual)}>¿Google no le deja entrar? Pegar cookies a mano</button>
+      {manual && (
+        <div className="panel" style={{ width: 520, textAlign: "left" }}>
+          <p className="hint">En music.youtube.com, abra las herramientas de desarrollador → Red → cualquier petición «browse» → copie el valor de la cabecera <b>Cookie</b>.</p>
+          <textarea className="input" style={{ width: "100%" }} value={cookies} onChange={(e) => setCookies(e.target.value)} placeholder="SAPISID=…; __Secure-3PAPISID=…; …" />
+          <div style={{ marginTop: 10 }}><button className="btn" onClick={() => ytmSetCookies(cookies).catch((e) => toast(errText(e), "err"))}>Guardar</button></div>
+        </div>
+      )}
+    </Empty>
+  );
+}
+
+export function MusicPage() {
+  const { loggedIn } = ytm.use();
+  const [tab, setTab] = useState<"history" | "liked" | "lists" | "stats">("history");
+  const [lists, setLists] = useState<YtPlaylist[] | null>(null);
+  const [open, setOpen] = useState<{ pl: YtPlaylist; songs: Song[] | null } | null>(null);
+  const [hist, setHist] = useState<Song[] | null>(null);
+  const [likes, setLikes] = useState<Song[] | null>(null);
+  const [acc, setAcc] = useState<{ name: string; photo?: string; handle?: string } | null>(null);
+  const [err, setErr] = useState("");
+
+  const load = () => {
+    setErr("");
+    setHist(null);
+    setLikes(null);
+    account().then(setAcc).catch(() => {});
+    history().then(setHist).catch((e) => { setErr(errText(e)); setHist([]); });
+    liked().then((l) => { l.forEach((x) => likedIds.add(x.videoId)); setLikes(l); }).catch(() => setLikes([]));
+    setLists(null);
+    playlists().then(setLists).catch(() => setLists([]));
+  };
+  const openList = (pl: YtPlaylist) => {
+    setOpen({ pl, songs: null });
+    playlistSongs(pl.id).then((songs) => setOpen({ pl, songs })).catch((e) => { toast(errText(e), "err"); setOpen(null); });
+  };
+  useEffect(() => { if (loggedIn) load(); }, [loggedIn]);
+  const st = useMemo(() => stats(hist ?? []), [hist]);
+
+  if (!loggedIn) return <PageWrap><div className="eyebrow">● YouTube Music</div><h1 className="page-title">Música</h1><Login /></PageWrap>;
+
+  return (
+    <PageWrap>
+      <div className="row" style={{ marginBottom: 18 }}>
+        {acc?.photo ? <img src={acc.photo} referrerPolicy="no-referrer" style={{ width: 56, height: 56, borderRadius: "50%" }} alt="" /> : <div className="brand-logo" style={{ width: 56, height: 56 }}><Music2 /></div>}
+        <div className="grow">
+          <div className="eyebrow">● YouTube Music</div>
+          <h1 className="page-title" style={{ margin: 0 }}>{acc?.name ?? "Música"}</h1>
+          {acc?.handle && <small className="muted">{acc.handle}</small>}
+        </div>
+        <button className="btn" onClick={load}><RefreshCw size={15} /> Actualizar</button>
+        <button className="btn danger" onClick={ytmLogout}><LogOut size={15} /> Cerrar sesión</button>
+      </div>
+      {err && <p className="err">{err}</p>}
+      <Tabs id="music" value={tab} onChange={setTab} options={[{ id: "history", label: "Historial" }, { id: "liked", label: "Me gusta" }, { id: "lists", label: "Listas" }, { id: "stats", label: "Estadísticas" }]} />
+      {tab === "lists" && (open ? (
+        <>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <button className="btn small" onClick={() => setOpen(null)}><ArrowLeft size={14} /> Listas</button>
+            <h2 style={{ margin: 0 }}>{open.pl.title}</h2>
+          </div>
+          {open.songs ? <SongList songs={open.songs} /> : <Spinner />}
+        </>
+      ) : !lists ? <Spinner /> : lists.length === 0 ? <Empty icon="(・・;)" title="No tiene listas guardadas" /> : (
+        <div className="lists-grid">
+          {lists.map((pl, i) => (
+            <motion.div key={pl.id} className="list-tile" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -6 }} onClick={() => openList(pl)}>
+              <div className="list-cover single">{pl.thumb ? <img src={pl.thumb} alt="" referrerPolicy="no-referrer" /> : <Music2 size={40} />}</div>
+              <div className="card-title">{pl.title}</div>
+              <div className="card-sub">{pl.subtitle}</div>
+            </motion.div>
+          ))}
+        </div>
+      ))}
+      {tab === "history" && (hist ? <SongList songs={hist} /> : <Spinner />)}
+      {tab === "liked" && (likes ? <SongList songs={likes} /> : <Spinner />)}
+      {tab === "stats" && (!hist ? <Spinner /> : (
+        <>
+          <div className="stat-grid">
+            <div className="stat"><b>{st.total}</b><span>reproducciones recientes</span></div>
+            <div className="stat"><b>{st.topArtists.length ? st.topArtists[0].name : "—"}</b><span>artista más escuchado</span></div>
+            <div className="stat"><b>{likes?.length ?? "…"}</b><span>canciones que le gustan</span></div>
+          </div>
+          <div className="panel">
+            <h3>Artistas más escuchados</h3>
+            <p className="hint">Según el historial que guarda YouTube Music.</p>
+            {st.topArtists.map((a, i) => (
+              <div key={a.name} className="artist-bar">
+                <img src={a.thumb} referrerPolicy="no-referrer" alt="" />
+                <motion.div className="track" initial={{ width: 0 }} animate={{ width: `${(a.count / st.topArtists[0].count) * 100}%` }} transition={{ delay: i * 0.06, type: "spring", stiffness: 120, damping: 20 }}>
+                  {a.name} · {a.count}
+                </motion.div>
+              </div>
+            ))}
+          </div>
+          <div className="panel">
+            <h3>Canciones que más repite</h3>
+            <SongList songs={st.topSongs} />
+          </div>
+        </>
+      ))}
+    </PageWrap>
+  );
+}

@@ -1,0 +1,362 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { Download, Play, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { numberIn, scrobble } from "../lib/anilist";
+import { AniListStar } from "./Lists";
+import { categories, classify, detail as loadDetail, playHeaders, streamUrl, type Detail, type Episode, type Item } from "../lib/catalog";
+import { stremioStreams, type StreamChoice } from "../lib/moresources";
+import type { PlayRequest } from "../lib/store";
+import { fileNameFor, proxied, startDownload } from "../lib/native";
+import { library, settings } from "../lib/store";
+import { errText, play, toast, ui } from "../lib/ui";
+import { categoryOf, ext, extStore, isAnime, type MChapter, type MDetail, type MVideo } from "../mangayomi/runtime";
+import { Poster, Spinner, Tabs } from "./common";
+import { AddToList, FavButton } from "./Lists";
+import { extRef, itemRef } from "../lib/lists";
+
+export function Sheet({ children, backdrop, onClose }: { children: ReactNode; backdrop?: string; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+      <motion.div
+        className="sheet"
+        initial={{ y: 60, scale: 0.96, opacity: 0 }}
+        animate={{ y: 0, scale: 1, opacity: 1 }}
+        exit={{ y: 40, scale: 0.97, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 280, damping: 30 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button className="icon-btn sheet-close" onClick={onClose}><X size={18} /></button>
+        <div className="sheet-hero">
+          {backdrop && <img src={backdrop} alt="" referrerPolicy="no-referrer" />}
+          <div className="veil" />
+        </div>
+        {children}
+      </motion.div>
+    </motion.div>
+  );
+}
+
+const close = () => ui.set({ overlay: null });
+
+/** Ficha de algo de Xtream / M3U. */
+export function ItemDetail({ item }: { item: Item }) {
+  const s = settings.use();
+  const lib = library.use();
+  const src = s.sources.find((x) => x.id === item.sourceId);
+  const [d, setD] = useState<Detail | null>(null);
+  const [err, setErr] = useState("");
+  const [season, setSeason] = useState<string>("");
+  const [isAnimeCat, setIsAnimeCat] = useState(false);
+  const [isAdultCat, setIsAdultCat] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [choices, setChoices] = useState<{ req: PlayRequest; list: StreamChoice[] } | null>(null);
+
+  useEffect(() => {
+    if (!src) return;
+    loadDetail(src, item)
+      .then((x) => {
+        setD(x);
+        const first = Object.keys(x.seasons ?? {})[0];
+        if (first) setSeason(first);
+      })
+      .catch((e) => setErr(errText(e)));
+    categories(src, item.kind).then((cats) => {
+      const c = cats.find((c) => c.id === item.categoryId);
+      if (c) {
+        const sec = classify(c, s.overrides);
+        setIsAnimeCat(["anime", "hentai"].includes(sec));
+        setIsAdultCat(sec === "hentai" || sec === "jav");
+      }
+    });
+  }, [item.id]);
+
+  if (!src) return null;
+  const episodes: Episode[] = d?.seasons?.[Number(season)] ?? [];
+
+  const launch = async (p: PlayRequest) => {
+    if (!p.url.startsWith("stremio://")) {
+      play({ ...p, headers: p.headers ?? playHeaders(src) });
+      close();
+      return;
+    }
+    setResolving(true);
+    try {
+      const list = await stremioStreams(s.sources, p.url);
+      if (!list.length) throw new Error("Ningún add-on de Stremio devolvió un stream reproducible. Añada uno de streams (p. ej. con TorBox o Put.io).");
+      if (list.length === 1) { play({ ...p, url: list[0].url, headers: list[0].headers }); close(); }
+      else setChoices({ req: p, list });
+    } catch (x) {
+      toast(errText(x), "err");
+    } finally {
+      setResolving(false);
+    }
+  };
+  const playMain = () => launch({ url: streamUrl(src, item), title: item.name, poster: item.poster, key: `${item.sourceId}:${item.kind}:${item.id}`, live: item.kind === "live" });
+  const playEp = (e: Episode) => {
+    launch({
+      url: e.url,
+      title: item.name,
+      subtitle: `T${e.season} · E${e.number} — ${e.title}`,
+      poster: item.poster,
+      key: `${item.sourceId}:ep:${e.id}`,
+      anime: isAnimeCat ? { series: item.name, episode: e.number } : undefined,
+    });
+  };
+  const dl = async (url: string, name: string, sub: string) => {
+    try {
+      await startDownload({ url, title: name, fileName: fileNameFor(name, url), poster: item.poster, subfolder: sub });
+      toast(`Descargando ${name}`, "ok");
+    } catch (e) {
+      toast(errText(e), "err");
+    }
+  };
+  const folder = isAnimeCat ? "Anime" : item.kind === "series" ? "Series" : "Películas";
+  const saved = itemRef(item, isAdultCat);
+
+  return (
+    <Sheet backdrop={d?.backdrop || item.poster} onClose={close}>
+      <div className="sheet-body">
+        <div><Poster src={item.poster} title={item.name} /></div>
+        <div>
+          <h1>{item.name}</h1>
+          <div className="meta">
+            {d?.year && <span>{String(d.year).slice(0, 4)}</span>}
+            {d?.genre && <span>{d.genre}</span>}
+            {item.rating && <span>★ {item.rating}</span>}
+            <span>{item.kind === "live" ? "En directo" : item.kind === "movie" ? "Película" : "Serie"}</span>
+          </div>
+          {d?.plot && <p className="plot">{d.plot}</p>}
+          {err && <p className="err">{err}</p>}
+          <div className="row" style={{ marginBottom: 20 }}>
+            {item.kind !== "series" && <button className="btn primary" onClick={playMain}><Play size={16} fill="currentColor" /> Reproducir</button>}
+            {item.kind === "movie" && src.kind !== "stremio" && src.kind !== "jellyfin" && <button className="btn" onClick={() => dl(streamUrl(src, item), item.name, `${folder}/${item.name}`)}><Download size={16} /> Descargar a Jellyfin</button>}
+            {item.kind === "series" && episodes.length > 0 && (
+              <>
+                <button className="btn primary" onClick={() => playEp(episodes[0])}><Play size={16} fill="currentColor" /> Empezar</button>
+                <button className="btn" onClick={() => episodes.forEach((e) => dl(e.url, `${item.name} S${String(e.season).padStart(2, "0")}E${String(e.number).padStart(2, "0")}`, `${folder}/${item.name}/Season ${e.season}`))}>
+                  <Download size={16} /> Descargar temporada
+                </button>
+              </>
+            )}
+            <FavButton r={saved} />
+            <AddToList r={saved} />
+            {isAnimeCat && <AniListStar title={item.name} type="ANIME" />}
+          </div>
+          {item.kind === "series" && !d && !err && <Spinner />}
+          {d?.seasons && Object.keys(d.seasons).length > 0 && (
+            <>
+              {Object.keys(d.seasons).length > 1 && (
+                <Tabs id="seasons" value={season} onChange={setSeason} options={Object.keys(d.seasons).map((k) => ({ id: k, label: `Temporada ${k}` }))} />
+              )}
+              <div className="episodes">
+                {episodes.map((e, i) => {
+                  const h = lib.history.find((x) => x.key === `${item.sourceId}:ep:${e.id}`);
+                  return (
+                    <motion.div key={e.id} className="episode" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 20) * 0.02 }} onClick={() => playEp(e)}>
+                      <div className="num">{e.number}</div>
+                      <div className="t">
+                        <div>{e.title}</div>
+                        {h && <small>{Math.round((h.position / h.duration) * 100)}% visto</small>}
+                      </div>
+                      <button className="icon-btn" title="Descargar" onClick={(ev) => { ev.stopPropagation(); dl(e.url, `${item.name} S${String(e.season).padStart(2, "0")}E${String(e.number).padStart(2, "0")}`, `${folder}/${item.name}/Season ${e.season}`); }}>
+                        <Download size={15} />
+                      </button>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {resolving && <div className="overlay" style={{ alignItems: "center" }}><Spinner label="Buscando streams…" /></div>}
+      <AnimatePresence>
+        {choices && (
+          <motion.div className="overlay" style={{ alignItems: "center" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setChoices(null)}>
+            <motion.div className="panel" style={{ width: 560, maxHeight: "80vh", overflow: "auto", background: "var(--bg2)" }} initial={{ scale: 0.94 }} animate={{ scale: 1 }} onClick={(x) => x.stopPropagation()}>
+              <h3>Elija stream</h3>
+              <div className="episodes">
+                {choices.list.slice(0, 40).map((c, i) => (
+                  <div key={i} className="episode" onClick={() => { play({ ...choices.req, url: c.url, headers: c.headers }); setChoices(null); close(); }}>
+                    <div className="num"><Play size={14} /></div>
+                    <div className="t"><div style={{ fontSize: 13 }}>{c.title}</div></div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </Sheet>
+  );
+}
+
+const STATUS = ["En emisión", "Completo", "En pausa", "Cancelado", "Terminado", ""];
+const epNumber = (name: string, i: number, total: number) => {
+  const m = name.match(/(?:ep(?:isod(?:e|io))?|cap(?:[ií]tulo)?|#)\s*\.?\s*(\d+(?:\.\d+)?)/i) || name.match(/(\d+(?:\.\d+)?)(?!.*\d)/);
+  return m ? Math.floor(Number(m[1])) : total - i;
+};
+
+/** Ficha de algo de una extensión de Mangayomi. */
+export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link: string; name: string; imageUrl?: string }) {
+  const e = extStore.use().installed[extId];
+  const [d, setD] = useState<MDetail | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [videos, setVideos] = useState<{ ch: MChapter; list: MVideo[] } | null>(null);
+  const anime = e ? isAnime(e) : true;
+
+  useEffect(() => {
+    ext.detail(extId, link).then(setD).catch((x) => setErr(errText(x)));
+  }, [link]);
+
+  const chapters = useMemo(() => d?.episodes ?? d?.chapters ?? [], [d]);
+  const title = d?.title || d?.name || name;
+  const saved = extRef(extId, link, title, imageUrl || d?.imageUrl, !!e?.isNsfw);
+
+  const open = async (ch: MChapter) => {
+    if (!anime) {
+      const i = chapters.indexOf(ch);
+      ui.set({ overlay: { kind: "reader", extId, url: ch.url, title: `${title} — ${ch.name}`, series: title, chapter: numberIn(ch.name) || chapters.length - i } });
+      return;
+    }
+    setBusy(ch.url);
+    try {
+      const list = await ext.videos(extId, ch.url);
+      if (!list?.length) throw new Error("La extensión no devolvió vídeos para este episodio.");
+      setVideos({ ch, list });
+    } catch (x) {
+      toast(errText(x), "err");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const playVideo = (v: MVideo, ch: MChapter) => {
+    const i = chapters.indexOf(ch);
+    play({
+      url: v.url,
+      headers: v.headers,
+      title,
+      subtitle: `${ch.name} · ${v.quality}`,
+      poster: imageUrl || d?.imageUrl,
+      key: `ext:${extId}:${ch.url}`,
+      anime: e && categoryOf(e) === "jav" ? undefined : { series: title, episode: epNumber(ch.name, i, chapters.length) },
+    });
+    ui.set({ overlay: null });
+  };
+  const dlVideo = async (v: MVideo, ch: MChapter) => {
+    try {
+      const nm = `${title} - ${ch.name}`;
+      let url = v.url;
+      if (/\.m3u8/i.test(url)) {
+        toast("Este vídeo es HLS (por trozos); se abrirá en el reproductor. Descargar HLS llegará pronto.", "err");
+        return;
+      }
+      if (v.headers && Object.keys(v.headers).length) url = await proxied(url, v.headers);
+      await startDownload({ url, title: nm, fileName: fileNameFor(nm, v.url), poster: imageUrl, subfolder: `Anime/${title}` });
+      toast(`Descargando ${nm}`, "ok");
+    } catch (x) {
+      toast(errText(x), "err");
+    }
+  };
+
+  return (
+    <Sheet backdrop={imageUrl || d?.imageUrl} onClose={close}>
+      <div className="sheet-body">
+        <div><Poster src={imageUrl || d?.imageUrl} title={title} /></div>
+        <div>
+          <h1>{title}</h1>
+          <div className="meta">
+            {e && <span>{e.name}</span>}
+            {d?.status != null && STATUS[d.status] && <span>{STATUS[d.status]}</span>}
+            {d?.author && <span>{d.author}</span>}
+            {d?.genre?.slice(0, 4).map((g) => <span key={g}>{g}</span>)}
+          </div>
+          {d?.description && <p className="plot">{d.description}</p>}
+          <div className="row" style={{ marginBottom: 16 }}>
+            <FavButton r={saved} />
+            <AddToList r={saved} />
+            {e && categoryOf(e) !== "jav" && <AniListStar title={title} type={anime ? "ANIME" : "MANGA"} />}
+          </div>
+          {err && <p className="err">{err}</p>}
+          {!d && !err && <Spinner label="Preguntando a la extensión…" />}
+          <div className="episodes">
+            {chapters.map((ch, i) => (
+              <motion.div key={ch.url + i} className="episode" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 20) * 0.02 }} onClick={() => open(ch)}>
+                <div className="num">{busy === ch.url ? <div className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> : anime ? <Play size={14} /> : chapters.length - i}</div>
+                <div className="t">
+                  <div>{ch.name}</div>
+                  {ch.scanlator && <small>{ch.scanlator}</small>}
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <AnimatePresence>
+        {videos && (
+          <motion.div className="overlay" style={{ alignItems: "center" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setVideos(null)}>
+            <motion.div className="panel" style={{ width: 460, background: "var(--bg2)" }} initial={{ scale: 0.94 }} animate={{ scale: 1 }} onClick={(x) => x.stopPropagation()}>
+              <h3>Elija calidad</h3>
+              <p className="hint">{videos.ch.name}</p>
+              <div className="episodes">
+                {videos.list.map((v, i) => (
+                  <div key={i} className="episode" onClick={() => playVideo(v, videos.ch)}>
+                    <div className="num"><Play size={14} /></div>
+                    <div className="t"><div>{v.quality}</div></div>
+                    <button className="icon-btn" onClick={(x) => { x.stopPropagation(); dlVideo(v, videos.ch); }} title="Descargar"><Download size={15} /></button>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </Sheet>
+  );
+}
+
+/** Lector de manga sencillo (vertical). */
+export function Reader({ extId, url, title, series, chapter }: { extId: string; url: string; title: string; series?: string; chapter?: number }) {
+  const marked = useRef(false);
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (marked.current || !series || !chapter || !pages?.length) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight * 0.9) {
+      marked.current = true;
+      scrobble(series, chapter, "MANGA").then((m) => m && toast(m, "ok")).catch((x) => toast(errText(x), "err"));
+    }
+  };
+  const [pages, setPages] = useState<string[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    ext
+      .pages(extId, url)
+      .then(async (list) => setPages(await Promise.all(list.map((p) => (typeof p === "string" ? p : p.headers ? proxied(p.url, p.headers) : p.url)))))
+      .catch((e) => setErr(errText(e)));
+  }, [url]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && ui.set({ overlay: null });
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  return (
+    <motion.div className="player" onScroll={onScroll} style={{ overflowY: "auto", display: "block", background: "#08080c" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="player-top" style={{ position: "fixed" }}>
+        <button className="icon-btn" onClick={() => ui.set({ overlay: null })}><X size={18} /></button>
+        <div className="t"><b>{title}</b>{pages && <small>{pages.length} páginas</small>}</div>
+      </div>
+      {err && <div className="empty err">{err}</div>}
+      {!pages && !err && <Spinner label="Cargando páginas…" />}
+      <div className="reader">
+        {pages?.map((p, i) => <img key={i} src={p} loading="lazy" referrerPolicy="no-referrer" alt="" />)}
+      </div>
+    </motion.div>
+  );
+}

@@ -1,0 +1,47 @@
+# JustWatch (iOS)
+
+App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en apartados: **Anime, H, Manga, Películas, Series, TV en vivo**.
+
+## Qué hace ya
+
+- **Xtream Codes**: login con servidor/usuario/contraseña, categorías de TV en vivo, películas y series, fichas con sinopsis, temporadas y episodios, búsqueda.
+- **M3U**: listas por URL, agrupadas por `group-title`.
+- Las categorías se reparten solas en los apartados por su nombre (anime, hentai, manga…) y se pueden mover a mano en *Ajustes → Organizar categorías*.
+- **Manga** con MangaDex: populares, recientes, búsqueda, seguir títulos, capítulos en español/inglés y lector vertical (webtoon) o por páginas (también de derecha a izquierda) con zoom. Las fuentes de manga cumplen `MangaProvider` (`App/Sources/Manga/`).
+- Sección **H** que se puede ocultar o proteger con Face ID.
+- Continuar viendo, favoritos, Picture in Picture y AirPlay.
+- Si un archivo no lo abre el reproductor de iOS (MKV, AVI…), ofrece abrirlo en VLC, Infuse u Outplayer.
+
+## Música (antes JustListen)
+
+La pestaña **Música** trae el reproductor de JustListen dentro de la misma app, para no gastar otro hueco de sideload:
+inicio y búsqueda de YouTube Music, radio automática, biblioteca y listas, cola, temporizador, AirPlay,
+insignia de calidad y audio espacial. El código está en `App/Sources/Music/`. Al empezar un vídeo, la música se pausa.
+
+## Escritorio (Windows y Mac)
+
+En `desktop/` está la versión de escritorio con Tauri: Xtream/M3U, extensiones de Mangayomi, descargas a Samba que se
+descomprimen en Jellyfin, AniList y YouTube Music. Ver [desktop/README.md](desktop/README.md).
+
+## Fuentes
+
+- Servidores propios: Xtream Codes, M3U, Jellyfin, add-ons de Stremio, WebDAV, Put.io y TorBox (protocolo `MediaSource`).
+- **Extensiones** (formato JavaScript de Mangayomi): la app **no trae ninguna fuente dentro**. En *Ajustes › Extensiones*
+  se pega la dirección de un repositorio de GitHub (puede ser privado) y un token de solo lectura; la app descarga las
+  carpetas `anime/`, `jav/` y `manga/` (más `_shared.js`) y las mantiene al día. En `runtime/` está el entorno
+  (Client, Document, extractores) que usan en iOS con JavaScriptCore; en escritorio corren en un iframe aislado.
+- La app aplica siempre un filtro obligatorio que bloquea cualquier contenido sexual con menores, venga de la fuente que venga.
+
+## Obtener el .ipa
+
+Cada push compila en GitHub Actions (macOS) y publica `JustWatch.ipa` (sin firmar) en **Releases** como `build-N`, para descargarlo directo desde el iPhone.
+
+Instálalo con Sideloadly, AltStore, SideStore o TrollStore, que lo firman con tu cuenta.
+
+## Desarrollo local
+
+```bash
+brew install xcodegen
+xcodegen generate
+open JustWatch.xcodeproj
+```

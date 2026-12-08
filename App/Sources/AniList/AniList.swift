@@ -1,0 +1,277 @@
+import SwiftUI
+import WebKit
+
+/// Seguimiento en AniList: marca episodios y capítulos al verlos/leerlos y permite dar favorito.
+/// Nunca baja el progreso: solo escribe si el número nuevo es mayor que el guardado en AniList.
+@MainActor
+@Observable
+final class AniList {
+    static let shared = AniList()
+    enum MediaType: String { case anime = "ANIME", manga = "MANGA" }
+    struct Link: Codable, Hashable { let id: Int; let title: String; let total: Int? }
+    struct Viewer: Hashable { let name: String; let avatar: URL? }
+
+    private static let tokenKey = "anilist.token"
+    private(set) var loggedIn = false
+    private(set) var viewer: Viewer?
+    var clientID: String = UserDefaults.standard.string(forKey: "anilist.clientID") ?? "" {
+        didSet { UserDefaults.standard.set(clientID, forKey: "anilist.clientID") }
+    }
+    var auto: Bool = UserDefaults.standard.object(forKey: "anilist.auto") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(auto, forKey: "anilist.auto") }
+    }
+    /// Último aviso (p. ej. «AniList: Frieren · episodio 5»).
+    var lastNotice: String?
+    var error: String?
+
+    @ObservationIgnored private var links: [String: Link] = Store.load([String: Link].self, key: "anilist.links.v1") ?? [:] {
+        didSet { Store.save(links, key: "anilist.links.v1") }
+    }
+    @ObservationIgnored private var done: Set<String> = []
+
+    private var token: String? { Keychain.get(Self.tokenKey) }
+
+    private init() {
+        loggedIn = token?.isEmpty == false
+        if loggedIn { Task { await loadViewer() } }
+    }
+
+    // MARK: Sesión
+
+    func save(token: String) async {
+        Keychain.set(token, for: Self.tokenKey)
+        loggedIn = true
+        await loadViewer()
+    }
+
+    func logout() {
+        Keychain.delete(Self.tokenKey)
+        loggedIn = false
+        viewer = nil
+    }
+
+    private func loadViewer() async {
+        do {
+            let d = try await gql("query { Viewer { name avatar { large } } }")
+            let v = (d["Viewer"] as? [String: Any]) ?? [:]
+            viewer = Viewer(name: v["name"] as? String ?? "AniList", avatar: ((v["avatar"] as? [String: Any])?["large"] as? String).flatMap(URL.init))
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    // MARK: GraphQL
+
+    private func gql(_ query: String, _ vars: [String: Any] = [:]) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": vars])
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if let errs = json["errors"] as? [[String: Any]], let msg = errs.first?["message"] as? String {
+            if (response as? HTTPURLResponse)?.statusCode == 401 || msg.lowercased().contains("token") { logout() }
+            throw NSError(domain: "AniList", code: 1, userInfo: [NSLocalizedDescriptionKey: "AniList: \(msg)"])
+        }
+        return (json["data"] as? [String: Any]) ?? [:]
+    }
+
+    static func normalize(_ t: String) -> String {
+        var s = t.lowercased()
+        s = s.replacingOccurrences(of: #"\[[^\]]*\]|\([^)]*\)"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"(temporada|season|cap[ií]tulo|episodio|episode|ep|vol(umen)?)\s*\d+"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"[^a-z0-9áéíóúñ]+"#, with: " ", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Busca (una vez) a qué obra de AniList corresponde un título local.
+    func link(for title: String, type: MediaType) async throws -> Link? {
+        let key = "\(type.rawValue):\(Self.normalize(title))"
+        if let l = links[key] { return l }
+        let d = try await gql("query($q:String,$t:MediaType){ Page(perPage:1){ media(search:$q,type:$t){ id episodes chapters title { romaji english } } } }",
+                              ["q": title, "t": type.rawValue])
+        guard let m = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first, let id = m["id"] as? Int else { return nil }
+        let t = (m["title"] as? [String: Any])
+        let l = Link(id: id, title: (t?["english"] as? String) ?? (t?["romaji"] as? String) ?? title,
+                     total: (m["episodes"] as? Int) ?? (m["chapters"] as? Int))
+        links[key] = l
+        return l
+    }
+
+    /// Marca el episodio/capítulo `number` si es mayor que el progreso actual en AniList.
+    func track(title: String, number: Int, type: MediaType) {
+        guard loggedIn, auto, number > 0 else { return }
+        let onceKey = "\(type.rawValue):\(Self.normalize(title)):\(number)"
+        guard !done.contains(onceKey) else { return }
+        done.insert(onceKey)
+        Task {
+            do {
+                guard let l = try await link(for: title, type: type) else { return }
+                let d = try await gql("query($m:Int){ Media(id:$m){ mediaListEntry { progress status } } }", ["m": l.id])
+                let entry = (d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any]
+                let current = entry?["progress"] as? Int ?? 0
+                guard number > current else { return }
+                let finished = l.total.map { number >= $0 } ?? false
+                let wasDone = (entry?["status"] as? String) == "COMPLETED"
+                let status = finished || wasDone ? "COMPLETED" : "CURRENT"
+                _ = try await gql("mutation($m:Int,$p:Int,$s:MediaListStatus){ SaveMediaListEntry(mediaId:$m,progress:$p,status:$s){ id } }",
+                                  ["m": l.id, "p": number, "s": status])
+                lastNotice = "AniList: \(l.title) · \(type == .anime ? "episodio" : "capítulo") \(number)"
+            } catch {
+                done.remove(onceKey)
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    func isFavourite(title: String, type: MediaType) async -> Bool {
+        guard loggedIn, let l = try? await link(for: title, type: type),
+              let d = try? await gql("query($m:Int){ Media(id:$m){ isFavourite } }", ["m": l.id]) else { return false }
+        return ((d["Media"] as? [String: Any])?["isFavourite"] as? Bool) ?? false
+    }
+
+    func toggleFavourite(title: String, type: MediaType) async throws {
+        guard let l = try await link(for: title, type: type) else {
+            throw NSError(domain: "AniList", code: 2, userInfo: [NSLocalizedDescriptionKey: "No encontré «\(title)» en AniList."])
+        }
+        let arg = type == .anime ? "animeId" : "mangaId"
+        _ = try await gql("mutation($m:Int){ ToggleFavourite(\(arg):$m){ anime { pageInfo { total } } } }", ["m": l.id])
+    }
+
+    /// Saca el número de episodio/capítulo de un nombre («Episodio 12», «Cap. 3.5», «#7»…).
+    static func number(in name: String) -> Int? {
+        let patterns = [#"(?:ep(?:isod(?:e|io))?|cap(?:[ií]tulo)?|ch(?:apter)?|#)\s*\.?\s*(\d+)"#, #"(\d+)(?!.*\d)"#]
+        for p in patterns {
+            if let r = name.range(of: p, options: [.regularExpression, .caseInsensitive]) {
+                let digits = name[r].filter(\.isNumber)
+                if let n = Int(digits.suffix(5)) { return n }
+            }
+        }
+        return nil
+    }
+}
+
+// MARK: - Inicio de sesión
+
+struct AniListLoginView: View {
+    @Environment(\.dismiss) private var dismiss
+    let clientID: String
+
+    var body: some View {
+        NavigationStack {
+            AniListWeb(clientID: clientID) { token in
+                Task { await AniList.shared.save(token: token); dismiss() }
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle("AniList")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
+        }
+    }
+}
+
+private struct AniListWeb: UIViewRepresentable {
+    let clientID: String
+    var onToken: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onToken: onToken) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let web = WKWebView()
+        web.navigationDelegate = context.coordinator
+        web.load(URLRequest(url: URL(string: "https://anilist.co/api/v2/oauth/authorize?client_id=\(clientID)&response_type=token")!))
+        return web
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let onToken: (String) -> Void
+        private var done = false
+        init(onToken: @escaping (String) -> Void) { self.onToken = onToken }
+
+        private func check(_ url: URL?) {
+            guard !done, let frag = url?.fragment, frag.contains("access_token=") else { return }
+            let parts = Dictionary(frag.split(separator: "&").compactMap { kv -> (String, String)? in
+                let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
+                return p.count == 2 ? (p[0], p[1]) : nil
+            }, uniquingKeysWith: { a, _ in a })
+            guard let t = parts["access_token"], !t.isEmpty else { return }
+            done = true
+            onToken(t)
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            check(navigationAction.request.url)
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { check(webView.url) }
+    }
+}
+
+// MARK: - Ajustes y botón de favorito
+
+struct AniListSettingsSection: View {
+    @State private var al = AniList.shared
+    @State private var showLogin = false
+
+    var body: some View {
+        Section {
+            if al.loggedIn {
+                HStack(spacing: 12) {
+                    RemoteImage(url: al.viewer?.avatar).frame(width: 40, height: 40).clipShape(Circle())
+                    Text(al.viewer?.name ?? "Sesión iniciada").font(.headline)
+                }
+                Toggle("Marcar episodios y capítulos solo", isOn: $al.auto)
+                Button("Cerrar sesión", role: .destructive) { al.logout() }
+            } else {
+                TextField("ID de cliente de AniList", text: $al.clientID)
+                    .keyboardType(.numberPad)
+                Button { showLogin = true } label: { Label("Iniciar sesión con AniList", systemImage: "person.crop.circle.badge.checkmark") }
+                    .disabled(al.clientID.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let e = al.error { Text(e).font(.caption).foregroundStyle(.orange) }
+        } header: {
+            Text("AniList")
+        } footer: {
+            Text("Al ver el 85 % de un episodio de anime o terminar un capítulo de manga se marca en AniList. Solo sube el progreso, nunca lo baja, así que convive con el plugin de Jellyfin. El ID de cliente es el mismo que usa en el escritorio (redirección https://anilist.co/api/v2/oauth/pin).")
+        }
+        .fullScreenCover(isPresented: $showLogin) { AniListLoginView(clientID: al.clientID.trimmingCharacters(in: .whitespaces)) }
+    }
+}
+
+/// Estrella de favorito en AniList para una ficha de anime o manga.
+struct AniListFavButton: View {
+    let title: String
+    let type: AniList.MediaType
+    @State private var al = AniList.shared
+    @State private var fav = false
+    @State private var busy = false
+
+    var body: some View {
+        if al.loggedIn {
+            Button {
+                busy = true
+                Task {
+                    do { try await al.toggleFavourite(title: title, type: type); fav.toggle() } catch { al.error = error.localizedDescription }
+                    busy = false
+                }
+            } label: {
+                Image(systemName: fav ? "star.fill" : "star")
+                    .foregroundStyle(fav ? .yellow : .white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: fav)
+                    .padding(8)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .opacity(busy ? 0.5 : 1)
+            }
+            .disabled(busy)
+            .sensoryFeedback(.success, trigger: fav)
+            .task(id: title) { fav = await al.isFavourite(title: title, type: type) }
+        }
+    }
+}

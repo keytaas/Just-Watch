@@ -1,0 +1,120 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { BookOpen, Clapperboard, Download, Flame, Home, Music2, Puzzle, Radio, Settings, Sparkles, Star, Tv, Film, Heart, Grid2x2, Library, Search } from "lucide-react";
+import type { ReactNode } from "react";
+import { ExtDetail, ItemDetail, Reader } from "./components/Detail";
+import { Player } from "./components/Player";
+import { SECTIONS, type SectionId } from "./lib/catalog";
+import { downloads } from "./lib/native";
+import { settings } from "./lib/store";
+import { go, ui, type Page } from "./lib/ui";
+import { AniListPage } from "./pages/AniList";
+import { HomePage, SectionPage } from "./pages/Catalog";
+import { DownloadsPage } from "./pages/Downloads";
+import { ExtensionsPage, ExtSourcePage } from "./pages/Extensions";
+import { MusicPage } from "./pages/Music";
+import { ListPage, ListsPage } from "./pages/Lists";
+import { ExplorePage, GlobalSearchPage, PanelPage, useGlobalShortcut } from "./pages/Panels";
+import { SettingsPage } from "./pages/Settings";
+import { extStore } from "./mangayomi/runtime";
+
+const ICONS: Record<SectionId, ReactNode> = {
+  anime: <Sparkles size={18} />,
+  hentai: <Flame size={18} />,
+  jav: <Heart size={18} />,
+  manga: <BookOpen size={18} />,
+  movies: <Film size={18} />,
+  series: <Tv size={18} />,
+  live: <Radio size={18} />,
+  other: <Grid2x2 size={18} />,
+};
+
+const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
+
+function NavItem({ page, icon, label, badge }: { page: Page; icon: ReactNode; label: string; badge?: number }) {
+  const current = ui.use().page;
+  const active = same(current, page);
+  return (
+    <motion.button className={`nav-item ${active ? "active" : ""}`} onClick={() => go(page)} whileTap={{ scale: 0.97 }}>
+      {active && <motion.div layoutId="nav-pill" className="pill" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
+      {icon}
+      <span>{label}</span>
+      {!!badge && <span className="nav-badge">{badge}</span>}
+    </motion.button>
+  );
+}
+
+function Sidebar() {
+  const s = settings.use();
+  const dl = downloads.use().items.filter((d) => !["done", "error", "cancelled"].includes(d.stage)).length;
+  const exts = Object.values(extStore.use().installed).filter((e) => !e.builtin);
+  return (
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-logo"><Clapperboard size={18} color="white" /></div>JustWatch</div>
+      <NavItem page={{ id: "home" }} icon={<Home size={18} />} label="Inicio" />
+      <NavItem page={{ id: "explore" }} icon={<Grid2x2 size={18} />} label="Explorar" />
+      <NavItem page={{ id: "search" }} icon={<Search size={18} />} label="Buscar" />
+      <NavItem page={{ id: "lists" }} icon={<Library size={18} />} label="Mi biblioteca" />
+      <div className="nav-label">Más</div>
+      <NavItem page={{ id: "extensions" }} icon={<Puzzle size={18} />} label="Extensiones" />
+      {exts.slice(0, 6).map((e) => (
+        <NavItem key={e.id} page={{ id: "ext", extId: String(e.id) }} icon={<img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 18, height: 18, borderRadius: 5 }} />} label={e.name} />
+      ))}
+      <NavItem page={{ id: "anilist" }} icon={<Star size={18} />} label="AniList" />
+      <NavItem page={{ id: "downloads" }} icon={<Download size={18} />} label="Descargas" badge={dl} />
+      <div style={{ flex: 1 }} />
+      <NavItem page={{ id: "settings" }} icon={<Settings size={18} />} label="Ajustes" />
+    </aside>
+  );
+}
+
+function CurrentPage({ page }: { page: Page }) {
+  switch (page.id) {
+    case "home": return <HomePage />;
+    case "section": return <SectionPage section={page.section as SectionId} />;
+    case "extensions": return <ExtensionsPage />;
+    case "ext": return <ExtSourcePage extId={page.extId} />;
+    case "downloads": return <DownloadsPage />;
+    case "music": return <MusicPage />;
+    case "anilist": return <AniListPage />;
+    case "lists": return <ListsPage />;
+    case "panel": return <PanelPage panel={page.panel} />;
+    case "search": return <GlobalSearchPage />;
+    case "explore": return <ExplorePage />;
+    case "list": return <ListPage listId={page.listId} />;
+    case "settings": return <SettingsPage />;
+  }
+}
+
+export function App() {
+  useGlobalShortcut();
+  const { page, player, overlay, toasts } = ui.use();
+  return (
+    <div className="app">
+      <div className="backdrop-glow" />
+      <Sidebar />
+      <main className="main">
+        <AnimatePresence mode="wait">
+          <motion.div key={JSON.stringify(page)}>
+            <CurrentPage page={page} />
+          </motion.div>
+        </AnimatePresence>
+      </main>
+      <AnimatePresence>
+        {overlay?.kind === "item" && <ItemDetail key="item" item={overlay.item} />}
+        {overlay?.kind === "ext" && <ExtDetail key="ext" {...overlay} />}
+        {overlay?.kind === "reader" && <Reader key="reader" {...overlay} />}
+      </AnimatePresence>
+      <AnimatePresence>{player && <Player key={player.key} req={player} />}</AnimatePresence>
+      <div className="toasts">
+        <AnimatePresence>
+          {toasts.map((t) => (
+            <motion.div key={t.id} className="toast" layout initial={{ opacity: 0, x: 40, scale: 0.95 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 40 }}>
+              <span className={t.kind === "err" ? "err" : t.kind === "ok" ? "ok" : ""}>{t.kind === "err" ? "✕" : "✓"}</span>
+              {t.text}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
