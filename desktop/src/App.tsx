@@ -52,6 +52,7 @@ function Sidebar() {
       <div className="brand"><div className="brand-logo"><Clapperboard size={18} color="white" /></div>JustWatch</div>
       <NavItem page={{ id: "home" }} icon={<Home size={18} />} label="Inicio" />
       <NavItem page={{ id: "explore" }} icon={<Grid2x2 size={18} />} label="Explorar" />
+      <NavItem page={{ id: "music" }} icon={<Music2 size={18} />} label="Música" />
       <NavItem page={{ id: "search" }} icon={<Search size={18} />} label="Buscar" />
       <NavItem page={{ id: "lists" }} icon={<Library size={18} />} label="Mi biblioteca" />
       <div className="nav-label">Más</div>

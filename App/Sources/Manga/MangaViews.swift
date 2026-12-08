@@ -117,6 +117,7 @@ struct MangaListRow: View {
 
 struct MangaHomeView: View {
     var showsSearch = true
+    var includeAdult = true
     @Environment(AppModel.self) private var model
     @State private var query = ""
     @State private var results: [MangaSummary] = []
@@ -124,7 +125,7 @@ struct MangaHomeView: View {
 
     private var lists: [MangaList] {
         var l: [MangaList] = [.popular, .latest, .topRated, .newest]
-        if model.adultAccessible { l.append(.adult) }
+        if includeAdult && model.adultAccessible { l.append(.adult) }
         return l
     }
 

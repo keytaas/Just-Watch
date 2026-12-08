@@ -39,6 +39,8 @@ struct MainTabView: View {
                 .tabItem { Label("Inicio", systemImage: "house.fill") }.tag(0)
             ExploreHub()
                 .tabItem { Label("Explorar", systemImage: "square.grid.2x2.fill") }.tag(1)
+            MusicRootView()
+                .tabItem { Label("Música", systemImage: "music.note") }.tag(4)
             GlobalSearchView(showsClose: false)
                 .tabItem { Label("Buscar", systemImage: "magnifyingglass") }.tag(2)
             LibraryView()

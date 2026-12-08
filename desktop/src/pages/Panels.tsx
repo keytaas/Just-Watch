@@ -10,43 +10,55 @@ import { search as ytSearch, ytm, type Song } from "../lib/ytmusic";
 import { categoryOf, ext, extStore, type Installed, type MItem } from "../mangayomi/runtime";
 import { ExtSourceRow, HLock, loadItems, openItem } from "./Catalog";
 import { openExternal } from "../lib/native";
-import { MusicPage } from "./Music";
 
-export type PanelId = "video" | "anime" | "manga" | "jav" | "hentai";
+export type PanelId = "video" | "anime" | "manga" | "jav" | "hentai" | "hmanga";
 
 export const PANELS: Record<PanelId, { title: string; subtitle: string; sections: SectionId[]; exts: ("anime" | "hentai" | "jav" | "manga")[]; colors: [string, string] }> = {
   video: { title: "Películas y TV", subtitle: "Películas, series y canales", sections: ["movies", "series", "live", "other"], exts: [], colors: ["#f2404d", "#8c1a59"] },
   anime: { title: "Anime", subtitle: "Series y películas de anime", sections: ["anime"], exts: ["anime"], colors: ["#618cff", "#9e59ff"] },
-  manga: { title: "Manga", subtitle: "Manga, manhwa y doujin", sections: ["manga"], exts: ["manga"], colors: ["#ff9e40", "#ff5959"] },
+  manga: { title: "Manga", subtitle: "Manga, manhwa y webtoon", sections: ["manga"], exts: [], colors: ["#ff9e40", "#ff5959"] },
   jav: { title: "JAV", subtitle: "Películas JAV en español", sections: ["jav"], exts: ["jav"], colors: ["#f23359", "#7326b3"] },
-  hentai: { title: "H", subtitle: "Contenido +18", sections: ["hentai"], exts: ["hentai"], colors: ["#ff4d80", "#d926bf"] },
+  hentai: { title: "Hentai", subtitle: "Anime +18", sections: ["hentai"], exts: ["hentai"], colors: ["#ff4d80", "#d926bf"] },
+  hmanga: { title: "Hentai manga", subtitle: "Manga y doujin +18", sections: [], exts: ["manga"], colors: ["#ff4d80", "#d926bf"] },
 };
 
-type ExploreKind = PanelId | "music";
-const ORDER: ExploreKind[] = ["video", "anime", "manga", "music", "jav", "hentai"];
+/** Tres grupos, cada uno con su mitad normal y su mitad +18. */
+const GROUPS: { normal: PanelId; adult: PanelId }[] = [
+  { normal: "video", adult: "jav" },
+  { normal: "anime", adult: "hentai" },
+  { normal: "manga", adult: "hmanga" },
+];
 
-/** Explorar: selector arriba (tipo App Store) y el contenido del tipo elegido. */
+/** Explorar: Películas y TV / Anime / Manga arriba y un interruptor +18 que cambia cada uno a JAV / Hentai / Hentai manga. */
 export function ExplorePage() {
   const s = settings.use();
-  const kinds = ORDER.filter((k) => s.showH || (k !== "jav" && k !== "hentai"));
-  const [kind, setKind] = useState<ExploreKind>(() => (localStorage.getItem("jw.explore") as ExploreKind) || "video");
-  const current = kinds.includes(kind) ? kind : "video";
-  const choose = (k: ExploreKind) => { setKind(k); localStorage.setItem("jw.explore", k); };
+  const [group, setGroup] = useState(() => Math.min(2, Math.max(0, Number(localStorage.getItem("jw.explore.g") ?? 0) || 0)));
+  const [adultOn, setAdultOn] = useState(() => localStorage.getItem("jw.explore.adult") === "1");
+  const adult = adultOn && s.showH;
+  const choose = (g: number) => { setGroup(g); localStorage.setItem("jw.explore.g", String(g)); };
+  const toggle = () => { setAdultOn(!adultOn); localStorage.setItem("jw.explore.adult", adultOn ? "0" : "1"); };
+  const current = adult ? GROUPS[group].adult : GROUPS[group].normal;
   return (
     <>
       <div className="explore-bar">
-        {kinds.map((k) => {
-          const on = k === current;
-          const colors = k === "music" ? ["#ff5973", "#bf33e6"] : PANELS[k].colors;
+        {GROUPS.map((g, i) => {
+          const id = adult ? g.adult : g.normal;
+          const on = i === group;
+          const colors = PANELS[id].colors;
           return (
-            <motion.button key={k} className={`explore-chip ${on ? "on" : ""}`} whileTap={{ scale: 0.94 }} onClick={() => choose(k)}>
+            <motion.button key={i} className={`explore-chip ${on ? "on" : ""}`} whileTap={{ scale: 0.94 }} onClick={() => choose(i)}>
               {on && <motion.span layoutId="explore-pill" className="explore-pill" style={{ background: `linear-gradient(135deg, ${colors[0]}, ${colors[1]})` }} transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
-              <span style={{ position: "relative" }}>{k === "music" ? "Música" : PANELS[k].title}</span>
+              <span style={{ position: "relative" }}>{PANELS[id].title}</span>
             </motion.button>
           );
         })}
+        {s.showH && (
+          <motion.button className={`explore-chip ${adult ? "on" : ""}`} style={{ marginLeft: "auto", ...(adult ? { background: "linear-gradient(135deg, #ff4d80, #d926bf)", color: "white" } : {}) }} whileTap={{ scale: 0.94 }} onClick={toggle} title="Cambiar a la mitad +18">
+            +18
+          </motion.button>
+        )}
       </div>
-      {current === "music" ? <MusicPage /> : <PanelPage key={current} panel={current} />}
+      <PanelPage key={current} panel={current} />
     </>
   );
 }
@@ -261,7 +273,7 @@ export function PanelPage({ panel }: { panel: PanelId }) {
   const [deb, setDeb] = useState("");
   useEffect(() => { setChip("all"); setQ(""); }, [panel]);
   useEffect(() => { const t = setTimeout(() => setDeb(q.trim()), 350); return () => clearTimeout(t); }, [q]);
-  const adult = panel === "jav" || panel === "hentai";
+  const adult = panel === "jav" || panel === "hentai" || panel === "hmanga";
   if (adult && s.hPin && !unlocked) return <PageWrap><HLock /></PageWrap>;
 
   const extOn = exts.find((e) => `ext:${e.id}` === chip);

@@ -10,7 +10,7 @@ export type Page =
   | { id: "music" }
   | { id: "anilist" }
   | { id: "lists" }
-  | { id: "panel"; panel: "video" | "anime" | "manga" | "jav" | "hentai" }
+  | { id: "panel"; panel: "video" | "anime" | "manga" | "jav" | "hentai" | "hmanga" }
   | { id: "explore" }
   | { id: "search" }
   | { id: "list"; listId: string }

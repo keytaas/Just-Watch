@@ -2,18 +2,22 @@ import SwiftUI
 
 // MARK: - Explorar (selector tipo App Store)
 
-/// Lo que se elige arriba en Explorar.
+/// Lo que se elige arriba en Explorar: tres grupos, cada uno con su mitad normal y su mitad +18.
 enum ExploreKind: String, CaseIterable, Identifiable {
-    case video, anime, manga, music, jav, hentai
+    case video, anime, manga
     var id: String { rawValue }
     var title: String {
         switch self {
         case .video: "Películas y TV"
         case .anime: "Anime"
         case .manga: "Manga"
-        case .music: "Música"
-        case .jav: "JAV"
-        case .hentai: "H"
+        }
+    }
+    var adultTitle: String {
+        switch self {
+        case .video: "JAV"
+        case .anime: "Hentai"
+        case .manga: "Hentai manga"
         }
     }
     var icon: String {
@@ -21,9 +25,6 @@ enum ExploreKind: String, CaseIterable, Identifiable {
         case .video: "film.stack.fill"
         case .anime: "sparkles"
         case .manga: "book.fill"
-        case .music: "music.note"
-        case .jav: AppSection.jav.icon
-        case .hentai: AppSection.hentai.icon
         }
     }
     var colors: [Color] {
@@ -31,85 +32,99 @@ enum ExploreKind: String, CaseIterable, Identifiable {
         case .video: AppSection.movies.colors
         case .anime: AppSection.anime.colors
         case .manga: AppSection.manga.colors
-        case .music: [Color(red: 1.0, green: 0.35, blue: 0.45), Color(red: 0.75, green: 0.2, blue: 0.9)]
-        case .jav: AppSection.jav.colors
-        case .hentai: AppSection.hentai.colors
         }
     }
-    var isAdult: Bool { self == .jav || self == .hentai }
+    var adultColors: [Color] {
+        switch self {
+        case .video: AppSection.jav.colors
+        case .anime, .manga: AppSection.hentai.colors
+        }
+    }
 }
 
 struct ExploreHub: View {
     @Environment(AppModel.self) private var model
     @SceneStorage("exploreKind") private var kind: ExploreKind = .video
+    @SceneStorage("exploreAdult") private var adultOn = false
     @Namespace private var ns
 
-    private var kinds: [ExploreKind] { ExploreKind.allCases.filter { !$0.isAdult || model.showAdult } }
-    private var current: ExploreKind { kinds.contains(kind) ? kind : .video }
+    private var current: ExploreKind { kind }
+    private var adult: Bool { adultOn && model.showAdult }
+    private var locked: Bool { model.lockAdult && !model.adultUnlocked }
 
     var body: some View {
         NavigationStack {
             Group {
-                switch current {
-                case .video: TypeBrowser(title: "Películas y TV", sections: [.movies, .series, .live, .other], extCategories: [], colors: current.colors)
-                case .anime: TypeBrowser(title: "Anime", sections: [.anime], extCategories: [.anime], colors: current.colors)
-                case .jav: TypeBrowser(title: "JAV", sections: [.jav], extCategories: [.jav], colors: current.colors)
-                case .hentai: TypeBrowser(title: "H", sections: [.hentai], extCategories: [.hentai], colors: current.colors)
-                case .manga: TypeBrowser(title: "Manga", sections: [], extCategories: [.manga], colors: current.colors, manga: true)
-                case .music: MusicContent()
+                switch (current, adult) {
+                case (.video, false): TypeBrowser(title: "Películas y TV", sections: [.movies, .series, .live, .other], extCategories: [], colors: current.colors)
+                case (.video, true): TypeBrowser(title: "JAV", sections: [.jav], extCategories: [.jav], colors: current.adultColors)
+                case (.anime, false): TypeBrowser(title: "Anime", sections: [.anime], extCategories: [.anime], colors: current.colors)
+                case (.anime, true): TypeBrowser(title: "Hentai", sections: [.hentai], extCategories: [.hentai], colors: current.adultColors)
+                case (.manga, false): TypeBrowser(title: "Manga", sections: [], extCategories: [], colors: current.colors, manga: true)
+                case (.manga, true): TypeBrowser(title: "Hentai manga", sections: [], extCategories: [.manga], colors: current.adultColors, adultOnly: true)
                 }
             }
-            .id(current)
+            .id("\(current.rawValue)-\(adult)")
             .transition(.opacity)
             .safeAreaInset(edge: .top, spacing: 0) { topChips }
             .animation(.smooth, value: current)
-            .navigationTitle(current == .music ? "Música" : current.title)
+            .animation(.smooth, value: adult)
+            .navigationTitle(adult ? current.adultTitle : current.title)
             .navigationBarTitleDisplayMode(.inline)
             .appDestinations()
         }
     }
 
     private var topChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(kinds) { k in
-                    let on = k == current
-                    Button { withAnimation(.snappySpring) { kind = k } } label: {
-                        Label(k.title, systemImage: k.isAdult && model.lockAdult && !model.adultUnlocked ? "lock.fill" : k.icon)
-                            .labelStyle(CompactLabel())
-                            .font(.footnote.weight(.bold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .foregroundStyle(on ? .white : .white.opacity(0.75))
-                            .background {
-                                if on {
-                                    Capsule().fill(LinearGradient(colors: k.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        .matchedGeometryEffect(id: "top", in: ns)
-                                        .shadow(color: k.colors[0].opacity(0.45), radius: 10, y: 4)
-                                } else {
-                                    Capsule().fill(Theme.surface)
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ExploreKind.allCases) { k in
+                        let on = k == current
+                        let colors = adult ? k.adultColors : k.colors
+                        Button { withAnimation(.snappySpring) { kind = k } } label: {
+                            Label(adult ? k.adultTitle : k.title, systemImage: k.icon)
+                                .labelStyle(CompactLabel())
+                                .font(.footnote.weight(.bold))
+                                .lineLimit(1)
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .foregroundStyle(on ? .white : .white.opacity(0.75))
+                                .background {
+                                    if on {
+                                        Capsule().fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                                            .matchedGeometryEffect(id: "top", in: ns)
+                                            .shadow(color: colors[0].opacity(0.45), radius: 8, y: 3)
+                                    } else {
+                                        Capsule().fill(Theme.surface)
+                                    }
                                 }
-                            }
+                        }
+                        .buttonStyle(PressableStyle(scale: 0.94))
                     }
-                    .buttonStyle(PressableStyle(scale: 0.94))
                 }
+                .padding(.leading)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 6)
+            if model.showAdult {
+                // Interruptor +18: cambia cada grupo a su mitad adulta (Anime ↔ Hentai, Manga ↔ Hentai manga, Películas ↔ JAV).
+                Button { withAnimation(.snappySpring) { adultOn.toggle() } } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: locked ? "lock.fill" : (adultOn ? "flame.fill" : "flame"))
+                        Text("+18")
+                    }
+                    .font(.caption.weight(.heavy))
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .foregroundStyle(adultOn ? .white : .white.opacity(0.7))
+                    .background(Capsule().fill(adultOn ? AnyShapeStyle(AppSection.hentai.gradient) : AnyShapeStyle(Theme.surface)))
+                }
+                .buttonStyle(PressableStyle(scale: 0.94))
+                .padding(.trailing)
+            }
         }
+        .padding(.vertical, 6)
         .dynamicTypeSize(...DynamicTypeSize.large)
         .background(.bar)
         .sensoryFeedback(.selection, trigger: current)
-    }
-}
-
-/// Icono pequeño pegado al texto (para los chips).
-struct CompactLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) {
-            configuration.icon.font(.caption.weight(.bold))
-            configuration.title
-        }
+        .sensoryFeedback(.impact(weight: .light), trigger: adultOn)
     }
 }
 
@@ -131,13 +146,15 @@ struct TypeBrowser: View {
     let extCategories: [ExtensionInfo.Category]
     let colors: [Color]
     var manga = false
+    /// Mitad +18 aunque no tenga apartados de servidor (Hentai manga).
+    var adultOnly = false
 
     @Environment(AppModel.self) private var model
     @State private var chip: PanelChip = .all
     @State private var query = ""
     @Namespace private var ns
 
-    private var adult: Bool { sections.contains(where: \.isAdult) }
+    private var adult: Bool { adultOnly || sections.contains(where: \.isAdult) }
     private var locked: Bool { adult && model.lockAdult && !model.adultUnlocked }
     private var exts: [ExtensionInfo] {
         extCategories.filter { $0 == .anime || model.adultAccessible }.flatMap { ExtensionHub.shared.extensions(in: $0) }
@@ -145,7 +162,7 @@ struct TypeBrowser: View {
     private var cats: [MediaCategory] { sections.flatMap { model.categories(in: $0) } }
     private var mangaLists: [MangaList] {
         guard manga else { return [] }
-        return MangaList.allCases.filter { $0 != .adult || model.adultAccessible }
+        return MangaList.allCases.filter { $0 != .adult }
     }
     private var current: PanelChip {
         switch chip {
@@ -192,7 +209,7 @@ struct TypeBrowser: View {
     private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if manga { MangaHomeView(showsSearch: false) }
+                if manga { MangaHomeView(showsSearch: false, includeAdult: false) }
                 if !exts.isEmpty { BuiltinSourcesBlock(categories: extCategories.filter { $0 == .anime || model.adultAccessible }) }
                 if !cats.isEmpty {
                     Text(exts.isEmpty && !manga ? "Categorías" : "De sus servidores").font(.title3.bold()).padding(.horizontal)
