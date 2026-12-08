@@ -59,7 +59,67 @@ listen<{ id: string; stage: Stage; received: number; total?: number; speed: numb
   downloads.set((s) => ({ items: s.items.map((d) => (d.id === p.id ? { ...d, ...p, total: p.total ?? d.total } : d)) }));
 });
 
-export async function startDownload(opts: { url: string; title: string; fileName: string; poster?: string; headers?: Record<string, string>; subfolder?: string }) {
+export interface SeriesMeta { name: string; imageUrl?: string; description?: string; genre?: string[]; imageReferer?: string }
+
+/** Número de episodio de un nombre ("Episodio 12", "Cap. 7", "12.5"…), sin ceros a la izquierda. */
+export function episodeLabel(name: string): string | null {
+  const m = name.match(/(?:ep(?:isod(?:e|io))?|cap(?:[ií]tulo)?|#)\s*\.?\s*(\d+(?:[.,]\d+)?)/i) || name.match(/(\d+(?:[.,]\d+)?)(?!.*\d)/);
+  if (!m) return null;
+  const n = m[1].replace(",", ".");
+  return n.includes(".") ? String(Number(n)) : String(Number.parseInt(n, 10));
+}
+
+export type JustSetKind =
+  | { anime: { series: string; adult: boolean; season?: number } }
+  | { series: { series: string; season: number } }
+  | { movie: string }
+  | { jav: string };
+
+const clean = (s: string) => s.replace(/[<>:"/\\|?*]/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Descarga con las rutas que ordena JustSet (dentro de Importar):
+ * JustWatch/Anime/<JustWatch|JustWatch Hentai>/<Serie>[/Season T]/Episodio N, JustWatch/Series/<Serie>/Season T/Episodio N,
+ * JustWatch/Películas/<T>/<T> y JustWatch/JAV/<T>/<T>, con cover.jpg y metadata.json.
+ * Si JustSet está desactivado en Ajustes, usa las carpetas de antes.
+ */
+export function startJustSet(opts: { url: string; kind: JustSetKind; episode?: string; meta: SeriesMeta; poster?: string; headers?: Record<string, string> }) {
+  const s = settings.get();
+  const k = opts.kind;
+  const ext = /\.mkv(\?|$)/i.test(opts.url) ? "mkv" : "mp4";
+  const name = "anime" in k ? k.anime.series : "series" in k ? k.series.series : "movie" in k ? k.movie : k.jav;
+  const n = opts.episode ? episodeLabel(opts.episode) : null;
+  const isEp = "anime" in k || "series" in k;
+  if (isEp && !n) throw new Error(`No encontré el número de «${opts.episode ?? ""}», así que JustSet no podría ordenarlo.`);
+  if (!s.justset) {
+    const nm = isEp ? `${name} - ${opts.episode}` : name;
+    const sub = "anime" in k ? `Anime/${name}` : "series" in k ? `Series/${name}/Season ${k.series.season}` : "jav" in k ? "JAV" : `Películas/${name}`;
+    return startDownload({ url: opts.url, title: nm, fileName: fileNameFor(nm, opts.url), poster: opts.poster, headers: opts.headers, subfolder: sub });
+  }
+  let base: string;
+  let folder: string;
+  if ("anime" in k) {
+    base = `JustWatch/Anime/${k.anime.adult ? "JustWatch Hentai" : "JustWatch"}/${clean(name)}`;
+    folder = k.anime.season ? `${base}/Season ${k.anime.season}` : base;
+  } else if ("series" in k) {
+    base = `JustWatch/Series/${clean(name)}`;
+    folder = `${base}/Season ${k.series.season}`;
+  } else {
+    base = folder = `JustWatch/${"movie" in k ? "Películas" : "JAV"}/${clean(name)}`;
+  }
+  return startDownload({
+    url: opts.url,
+    title: isEp ? `${name} · Episodio ${n}` : name,
+    fileName: isEp ? `Episodio ${n}.${ext}` : `${clean(name)}.${ext}`,
+    poster: opts.poster,
+    headers: opts.headers,
+    subfolder: folder,
+    metaSubfolder: base,
+    meta: opts.meta,
+  });
+}
+
+export async function startDownload(opts: { url: string; title: string; fileName: string; poster?: string; headers?: Record<string, string>; subfolder?: string; meta?: SeriesMeta; metaSubfolder?: string }) {
   const s = settings.get();
   if (!s.importDir) throw new Error("Primero elija la carpeta de importación en Ajustes → Descargas.");
   const id = uid();
@@ -67,13 +127,15 @@ export async function startDownload(opts: { url: string; title: string; fileName
     items: [{ id, title: opts.title, fileName: opts.fileName, poster: opts.poster, stage: "queued", received: 0, speed: 0, started: Date.now() }, ...st.items],
   }));
   await invoke("start_download", {
-    req: { id, url: opts.url, fileName: opts.fileName, referer: opts.headers?.Referer, subfolder: opts.subfolder },
+    req: { id, url: opts.url, fileName: opts.fileName, referer: opts.headers?.Referer, subfolder: opts.subfolder, meta: opts.meta ?? null, metaSubfolder: opts.metaSubfolder ?? null },
     cfg: {
       importDir: s.importDir,
       libraryDir: s.libraryDir || null,
-      extract: s.extract,
+      // Con JustSet activo no se descomprime ni se mueve nada: JustSet lo ordena.
+      justset: !!s.justset,
+      extract: s.justset ? false : s.extract,
       deleteArchive: s.deleteArchive,
-      moveVideos: s.moveVideos,
+      moveVideos: s.justset ? false : s.moveVideos,
       sevenZip: s.sevenZip || null,
       jellyfinUrl: s.jellyfinUrl || null,
       jellyfinKey: s.jellyfinKey || null,

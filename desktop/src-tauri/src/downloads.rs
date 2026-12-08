@@ -29,6 +29,21 @@ pub struct DownloadRequest {
     pub referer: Option<String>,
     /// Subcarpeta dentro de la biblioteca, p. ej. "Anime/Frieren".
     pub subfolder: Option<String>,
+    /// Ficha de la serie para JustSet (cover.jpg + metadata.json junto a los episodios).
+    pub meta: Option<SeriesMeta>,
+    /// Carpeta (dentro de Importar) donde va la ficha: la de la serie, no la de la temporada.
+    pub meta_subfolder: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesMeta {
+    pub name: String,
+    pub image_url: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub genre: Vec<String>,
+    pub image_referer: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -42,6 +57,9 @@ pub struct ImportConfig {
     pub seven_zip: Option<String>,
     pub jellyfin_url: Option<String>,
     pub jellyfin_key: Option<String>,
+    /// "Dejar que JustSet lo ordene": se guarda en Importar/<subcarpeta>, sin descomprimir, mover ni escanear.
+    #[serde(default)]
+    pub justset: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -173,6 +191,43 @@ fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::remove_file(from).map_err(|e| e.to_string())
 }
 
+/// cover.jpg y metadata.json en la carpeta de la serie, solo si aún no están.
+async fn write_series_files(client: &reqwest::Client, dir: &Path, meta: &SeriesMeta) {
+    let json = dir.join("metadata.json");
+    if !json.exists() {
+        let body = serde_json::json!({
+            "name": meta.name,
+            "imageUrl": meta.image_url.clone().unwrap_or_default(),
+            "description": meta.description.clone().unwrap_or_default(),
+            "genre": meta.genre,
+        });
+        if let Ok(text) = serde_json::to_string_pretty(&body) {
+            let _ = tokio::fs::write(&json, text).await;
+        }
+    }
+    let cover = dir.join("cover.jpg");
+    if let Some(url) = meta.image_url.as_deref().filter(|u| u.starts_with("http")) {
+        if !cover.exists() {
+            let mut rq = client.get(url);
+            if let Some(r) = &meta.image_referer {
+                rq = rq.header("Referer", r);
+            }
+            if let Ok(resp) = rq.send().await {
+                if resp.status().is_success() {
+                    if let Ok(bytes) = resp.bytes().await {
+                        if bytes.len() > 1000 {
+                            let tmp = dir.join(".cover.jpg.part");
+                            if tokio::fs::write(&tmp, &bytes).await.is_ok() {
+                                let _ = tokio::fs::rename(&tmp, &cover).await;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub async fn jellyfin_refresh(url: &str, key: &str) -> Result<(), String> {
     let base = url.trim_end_matches('/');
     let r = reqwest::Client::new()
@@ -264,8 +319,19 @@ async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: A
     }
     let total = resp.content_length();
     let final_name = sanitize(&req.file_name);
-    let target = import_dir.join(&final_name);
-    let part = import_dir.join(format!("{final_name}.part"));
+    // Con JustSet la subcarpeta va dentro de Importar (JustWatch/<Fuente>/<Serie>).
+    let mut write_dir = import_dir.clone();
+    if cfg.justset {
+        if let Some(sub) = req.subfolder.as_deref().filter(|s| !s.trim().is_empty()) {
+            for piece in sub.split(['/', '\\']) {
+                write_dir = write_dir.join(sanitize(piece));
+            }
+        }
+        tokio::fs::create_dir_all(&write_dir).await.map_err(|e| e.to_string())?;
+    }
+    let target = write_dir.join(&final_name);
+    // Oculto y con .part mientras baja: nadie (JustSet, Jellyfin) ve un archivo a medias.
+    let part = write_dir.join(format!(".{final_name}.part"));
     let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
 
     let mut received: u64 = 0;
@@ -291,6 +357,29 @@ async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: A
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
     tokio::fs::rename(&part, &target).await.map_err(|e| e.to_string())?;
+
+    if cfg.justset {
+        if let Some(meta) = &req.meta {
+            let mut meta_dir = write_dir.clone();
+            if let Some(sub) = req.meta_subfolder.as_deref().filter(|s| !s.trim().is_empty()) {
+                meta_dir = import_dir.clone();
+                for piece in sub.split(['/', '\\']) {
+                    meta_dir = meta_dir.join(sanitize(piece));
+                }
+            }
+            write_series_files(&client, &meta_dir, meta).await;
+        }
+        emit(app, Progress {
+            id,
+            stage: "done",
+            received,
+            total,
+            speed: 0.0,
+            message: None,
+            path: Some(target.to_string_lossy().to_string()),
+        });
+        return Ok(());
+    }
 
     let library = cfg.library_dir.clone().filter(|s| !s.trim().is_empty()).map(PathBuf::from);
     let mut dest_base = library.clone().unwrap_or_else(|| import_dir.clone());

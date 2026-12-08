@@ -41,6 +41,8 @@ export interface Settings {
   extract: boolean;
   deleteArchive: boolean;
   moveVideos: boolean;
+  /** Dejar que JustSet ordene: anime/H en Importar/JustWatch/<Fuente>/<Serie>/Episodio N, sin descomprimir ni mover. */
+  justset: boolean;
   sevenZip: string;
   jellyfinUrl: string;
   jellyfinKey: string;
@@ -62,6 +64,7 @@ export const settings = createStore<Settings>("jw.settings", {
   extract: true,
   deleteArchive: true,
   moveVideos: true,
+  justset: true,
   sevenZip: "",
   jellyfinUrl: "",
   jellyfinKey: "",
@@ -97,7 +100,7 @@ export interface PlayRequest {
   live?: boolean;
   key: string;
   /** Para AniList: título de la serie y número de episodio. */
-  anime?: { series: string; episode: number };
+  anime?: { series: string; episode: number; adult?: boolean; label?: string };
 }
 
 export interface FavEntry { title: string; poster?: string; ref: unknown; saved?: import("./lists").SavedRef }

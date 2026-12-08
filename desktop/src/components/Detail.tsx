@@ -6,7 +6,7 @@ import { AniListStar } from "./Lists";
 import { categories, classify, detail as loadDetail, playHeaders, streamUrl, type Detail, type Episode, type Item } from "../lib/catalog";
 import { stremioStreams, type StreamChoice } from "../lib/moresources";
 import type { PlayRequest } from "../lib/store";
-import { fileNameFor, proxied, startDownload } from "../lib/native";
+import { fileNameFor, proxied, startDownload, startJustSet, type JustSetKind } from "../lib/native";
 import { library, settings } from "../lib/store";
 import { errText, play, toast, ui } from "../lib/ui";
 import { categoryOf, ext, extStore, isAnime, type MChapter, type MDetail, type MVideo } from "../mangayomi/runtime";
@@ -51,6 +51,7 @@ export function ItemDetail({ item }: { item: Item }) {
   const [d, setD] = useState<Detail | null>(null);
   const [err, setErr] = useState("");
   const [season, setSeason] = useState<string>("");
+  const [isHentaiCat, setIsHentaiCat] = useState(false);
   const [isAnimeCat, setIsAnimeCat] = useState(false);
   const [isAdultCat, setIsAdultCat] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -70,6 +71,7 @@ export function ItemDetail({ item }: { item: Item }) {
       if (c) {
         const sec = classify(c, s.overrides);
         setIsAnimeCat(["anime", "hentai"].includes(sec));
+        setIsHentaiCat(sec === "hentai");
         setIsAdultCat(sec === "hentai" || sec === "jav");
       }
     });
@@ -116,6 +118,14 @@ export function ItemDetail({ item }: { item: Item }) {
     }
   };
   const folder = isAnimeCat ? "Anime" : item.kind === "series" ? "Series" : "Películas";
+  const meta = { name: item.name, imageUrl: item.poster, description: d?.plot, genre: (d?.genre ?? "").split(",").map((g) => g.trim()).filter(Boolean) };
+  /** Con el formato de JustSet: anime/H, series por temporada, películas y JAV. */
+  const dlJS = (url: string, kind: JustSetKind, episode?: string) => {
+    try {
+      startJustSet({ url, kind, episode, poster: item.poster, meta }).then(() => toast(`Descargando ${item.name}${episode ? ` · ${episode}` : ""}`, "ok")).catch((x) => toast(errText(x), "err"));
+    } catch (x) { toast(errText(x), "err"); }
+  };
+  const dlEp = (e: Episode) => dlJS(e.url, isAnimeCat ? { anime: { series: item.name, adult: isHentaiCat, season: e.season } } : { series: { series: item.name, season: e.season } }, `Episodio ${e.number}`);
   const saved = itemRef(item, isAdultCat);
 
   return (
@@ -134,11 +144,11 @@ export function ItemDetail({ item }: { item: Item }) {
           {err && <p className="err">{err}</p>}
           <div className="row" style={{ marginBottom: 20 }}>
             {item.kind !== "series" && <button className="btn primary" onClick={playMain}><Play size={16} fill="currentColor" /> Reproducir</button>}
-            {item.kind === "movie" && src.kind !== "stremio" && src.kind !== "jellyfin" && <button className="btn" onClick={() => dl(streamUrl(src, item), item.name, `${folder}/${item.name}`)}><Download size={16} /> Descargar a Jellyfin</button>}
+            {item.kind === "movie" && src.kind !== "stremio" && src.kind !== "jellyfin" && <button className="btn" onClick={() => dlJS(streamUrl(src, item), isAdultCat && !isHentaiCat ? { jav: item.name } : { movie: item.name })}><Download size={16} /> Descargar a Jellyfin</button>}
             {item.kind === "series" && episodes.length > 0 && (
               <>
                 <button className="btn primary" onClick={() => playEp(episodes[0])}><Play size={16} fill="currentColor" /> Empezar</button>
-                <button className="btn" onClick={() => episodes.forEach((e) => dl(e.url, `${item.name} S${String(e.season).padStart(2, "0")}E${String(e.number).padStart(2, "0")}`, `${folder}/${item.name}/Season ${e.season}`))}>
+                <button className="btn" onClick={() => episodes.forEach((e) => dlEp(e))}>
                   <Download size={16} /> Descargar temporada
                 </button>
               </>
@@ -163,7 +173,7 @@ export function ItemDetail({ item }: { item: Item }) {
                         <div>{e.title}</div>
                         {h && <small>{Math.round((h.position / h.duration) * 100)}% visto</small>}
                       </div>
-                      <button className="icon-btn" title="Descargar" onClick={(ev) => { ev.stopPropagation(); dl(e.url, `${item.name} S${String(e.season).padStart(2, "0")}E${String(e.number).padStart(2, "0")}`, `${folder}/${item.name}/Season ${e.season}`); }}>
+                      <button className="icon-btn" title="Descargar" onClick={(ev) => { ev.stopPropagation(); dlEp(e); }}>
                         <Download size={15} />
                       </button>
                     </motion.div>
@@ -246,7 +256,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       subtitle: `${ch.name} · ${v.quality}`,
       poster: imageUrl || d?.imageUrl,
       key: `ext:${extId}:${ch.url}`,
-      anime: e && categoryOf(e) === "jav" ? undefined : { series: title, episode: epNumber(ch.name, i, chapters.length) },
+      anime: e && categoryOf(e) === "jav" ? undefined : { series: title, episode: epNumber(ch.name, i, chapters.length), adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw), label: ch.name },
     });
     ui.set({ overlay: null });
   };
@@ -259,7 +269,13 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
         return;
       }
       if (v.headers && Object.keys(v.headers).length) url = await proxied(url, v.headers);
-      await startDownload({ url, title: nm, fileName: fileNameFor(nm, v.url), poster: imageUrl, subfolder: `Anime/${title}` });
+      const img = imageUrl || d?.imageUrl;
+      const jav = !!e && categoryOf(e) === "jav";
+      await startJustSet({
+        url, poster: img, episode: ch.name,
+        kind: jav ? { jav: title } : { anime: { series: title, adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw) } },
+        meta: { name: title, imageUrl: img && !img.includes("127.0.0.1") ? img : d?.imageUrl, description: d?.description, genre: d?.genre ?? [], imageReferer: e?.baseUrl },
+      });
       toast(`Descargando ${nm}`, "ok");
     } catch (x) {
       toast(errText(x), "err");

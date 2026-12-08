@@ -307,9 +307,16 @@ struct ExtDetailScreen: View {
                     notice = "Ese episodio solo tiene vídeos por trozos (HLS); no se puede descargar como archivo."
                     return
                 }
-                let title = detail?.name ?? item.name
-                let folder = ext.category == .jav ? "JAV" : "Anime/\(DownloadManager.safeName(title))"
-                try DownloadManager.shared.download(url: url, title: "\(title) - \(ch.name)", subfolder: folder, headers: v.headers)
+                let title = detail?.name.isEmpty == false ? detail!.name : item.name
+                // Formato de JustSet: JustWatch/Anime/<Fuente>/<Serie>/Episodio N.mp4 o JustWatch/JAV/<T>/<T>.mp4,
+                // con cover.jpg y metadata.json.
+                let meta = DownloadManager.SeriesMeta(name: title, imageUrl: detail?.imageUrl ?? item.imageUrl,
+                                                      description: detail?.description ?? "", genres: detail?.genres ?? [],
+                                                      imageHeaders: await ExtensionHub.shared.headers(for: ext))
+                let kind: DownloadManager.JustSet = ext.category == .jav
+                    ? .jav(title: title)
+                    : .anime(series: title, adult: ext.category == .hentai || ext.isNsfw, season: nil)
+                try DownloadManager.shared.downloadJustSet(url: url, kind: kind, episode: ch.name, meta: meta, headers: v.headers)
                 notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)."
             } catch {
                 notice = error.localizedDescription

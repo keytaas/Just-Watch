@@ -89,12 +89,10 @@ struct DetailView: View {
         }
     }
 
-    /// Carpeta dentro de la de importación: Anime/<serie>, Series/<serie>/Season N o Películas.
-    private func downloadFolder(season: Int? = nil) -> String {
-        let sec = model.section(of: item)
-        if sec == .anime || sec == .hentai { return "Anime/\(current.title)" + (season.map { "/Season \($0)" } ?? "") }
-        if current.kind == .series { return "Series/\(current.title)" + (season.map { "/Season \($0)" } ?? "") }
-        return "Películas"
+    /// Ficha para JustSet (cover.jpg + metadata.json).
+    private var seriesMeta: DownloadManager.SeriesMeta {
+        .init(name: current.title, imageUrl: current.posterURL, description: detail?.item.plot ?? current.plot ?? "",
+              genres: (detail?.genres ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
     }
 
     /// Abre el reproductor; si es de Stremio, primero pide los streams y deja elegir.
@@ -147,7 +145,8 @@ struct DetailView: View {
             playButton.padding(.horizontal)
 
             if current.kind == .movie, let url = current.streamURL, url.scheme?.hasPrefix("http") == true {
-                DownloadButton(url: url, title: current.title, subfolder: downloadFolder(), headers: model.playbackHeaders(for: current))
+                DownloadButton(url: url, title: current.title, headers: model.playbackHeaders(for: current),
+                               justSet: model.section(of: item) == .jav ? .jav(title: current.title) : .movie(title: current.title), meta: seriesMeta)
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal)
             }
@@ -287,8 +286,13 @@ struct DetailView: View {
                     .buttonStyle(PressableStyle(scale: 0.97))
                     .contextMenu {
                         if let url = ep.streamURL, url.scheme?.hasPrefix("http") == true {
-                            DownloadButton(url: url, title: "\(current.title) S\(String(format: "%02d", ep.season))E\(String(format: "%02d", ep.number))",
-                                           subfolder: downloadFolder(season: ep.season), headers: model.playbackHeaders(for: current))
+                            let sec = model.section(of: item)
+                            DownloadButton(url: url, title: "\(current.title) · Episodio \(ep.number)",
+                                           headers: model.playbackHeaders(for: current),
+                                           justSet: sec == .anime || sec == .hentai
+                                               ? .anime(series: current.title, adult: sec == .hentai, season: ep.season)
+                                               : .series(series: current.title, season: ep.season),
+                                           episodeName: "Episodio \(ep.number)", meta: seriesMeta)
                         }
                     }
                     .staggered(i)

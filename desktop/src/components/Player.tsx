@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Download, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scrobble } from "../lib/anilist";
-import { fileNameFor, openExternal, proxied, startDownload } from "../lib/native";
+import { fileNameFor, openExternal, proxied, startDownload, startJustSet } from "../lib/native";
 import { library, saveProgress, type PlayRequest } from "../lib/store";
 import { errText, toast, ui } from "../lib/ui";
 
@@ -110,7 +110,11 @@ export function Player({ req }: { req: PlayRequest }) {
 
   const download = async () => {
     try {
-      await startDownload({ url: req.url, title: req.title, fileName: fileNameFor(req.subtitle ? `${req.title} - ${req.subtitle}` : req.title, req.url), poster: req.poster, headers: req.headers, subfolder: req.anime ? `Anime/${req.anime.series}` : undefined });
+      if (req.anime) {
+        await startJustSet({ url: req.url, kind: { anime: { series: req.anime.series, adult: !!req.anime.adult } }, episode: req.anime.label ?? `Episodio ${req.anime.episode}`, poster: req.poster, headers: req.headers, meta: { name: req.anime.series, imageUrl: req.poster } });
+      } else {
+        await startDownload({ url: req.url, title: req.title, fileName: fileNameFor(req.subtitle ? `${req.title} - ${req.subtitle}` : req.title, req.url), poster: req.poster, headers: req.headers });
+      }
       toast("Añadido a descargas", "ok");
     } catch (e) {
       toast(errText(e), "err");

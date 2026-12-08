@@ -14,6 +14,10 @@ final class DownloadManager: NSObject {
         let title: String
         let fileName: String
         let subfolder: String?
+        /// Nombre exacto (p. ej. "Episodio 3.mp4" para JustSet): reemplaza en vez de numerar copias.
+        var exactName = false
+        var meta: SeriesMeta?
+        var metaFolder: String?
         var received: Int64 = 0
         var total: Int64 = 0
         var stage: Stage = .downloading
@@ -60,7 +64,7 @@ final class DownloadManager: NSObject {
 
     private func err(_ s: String) -> NSError { NSError(domain: "Descargas", code: 1, userInfo: [NSLocalizedDescriptionKey: s]) }
 
-    static func safeName(_ s: String) -> String {
+    nonisolated static func safeName(_ s: String) -> String {
         let bad = CharacterSet(charactersIn: "/\\:*?\"<>|")
         return s.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
@@ -69,6 +73,80 @@ final class DownloadManager: NSObject {
         var ext = url.pathExtension.lowercased()
         if ext.isEmpty || ext.count > 5 || ext == "php" { ext = "mp4" }
         return safeName(title) + "." + ext
+    }
+
+    // MARK: JustSet
+
+    /// Ficha de la serie: JustSet la usa para la portada (cover.jpg) y la sinopsis (metadata.json).
+    struct SeriesMeta: Sendable {
+        var name: String
+        var imageUrl: URL?
+        var description: String = ""
+        var genres: [String] = []
+        var imageHeaders: [String: String] = [:]
+    }
+
+    /// Rutas que JustSet ordena (dentro de Importar):
+    /// JustWatch/Anime/<JustWatch|JustWatch Hentai>/<Serie>[/Season T]/Episodio N.mp4,
+    /// JustWatch/Series/<Serie>/Season T/Episodio N.mp4, JustWatch/Películas/<T>/<T>.mp4 y JustWatch/JAV/<T>/<T>.mp4.
+    enum JustSet {
+        case anime(series: String, adult: Bool, season: Int?)
+        case series(series: String, season: Int)
+        case movie(title: String)
+        case jav(title: String)
+
+        var folder: String {
+            switch self {
+            case .anime(let s, let adult, let season):
+                return "JustWatch/Anime/\(adult ? "JustWatch Hentai" : "JustWatch")/\(DownloadManager.safeName(s))" + (season.map { "/Season \($0)" } ?? "")
+            case .series(let s, let season): return "JustWatch/Series/\(DownloadManager.safeName(s))/Season \(season)"
+            case .movie(let t): return "JustWatch/Películas/\(DownloadManager.safeName(t))"
+            case .jav(let t): return "JustWatch/JAV/\(DownloadManager.safeName(t))"
+            }
+        }
+        /// La ficha va en la carpeta de la serie (no en la de temporada).
+        var metaFolder: String {
+            switch self {
+            case .anime(let s, let adult, _): return JustSet.anime(series: s, adult: adult, season: nil).folder
+            case .series(let s, _): return "JustWatch/Series/\(DownloadManager.safeName(s))"
+            default: return folder
+            }
+        }
+    }
+
+    /// Número de episodio de un nombre ("Episodio 12", "Cap. 7", "12.5"…). Nil si no hay.
+    nonisolated static func episodeNumber(_ name: String) -> String? {
+        let patterns = [#"(?:ep(?:isod(?:e|io))?|cap(?:[ií]tulo)?|#)\s*\.?\s*(\d+(?:[.,]\d+)?)"#, #"(\d+(?:[.,]\d+)?)(?!.*\d)"#]
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p, options: .caseInsensitive),
+                  let m = re.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+                  let r = Range(m.range(at: 1), in: name) else { continue }
+            var n = name[r].replacingOccurrences(of: ",", with: ".")
+            while n.count > 1 && n.hasPrefix("0") && !n.hasPrefix("0.") { n.removeFirst() }
+            return n
+        }
+        return nil
+    }
+
+    /// Descarga con el formato de JustSet. `episode` es el nombre del capítulo (para series y anime).
+    func downloadJustSet(url: URL, kind: JustSet, episode: String? = nil, meta: SeriesMeta, headers: [String: String] = [:]) throws {
+        var ext = url.pathExtension.lowercased()
+        if !["mp4", "mkv"].contains(ext) { ext = "mp4" }
+        let file: String
+        let title: String
+        switch kind {
+        case .anime(let s, _, _), .series(let s, _):
+            guard let ep = episode, let n = Self.episodeNumber(ep) else {
+                throw err("No encontré el número de «\(episode ?? "")», así que JustSet no podría ordenarlo.")
+            }
+            file = "Episodio \(n).\(ext)"
+            title = "\(s) · Episodio \(n)"
+        case .movie(let t), .jav(let t):
+            file = "\(Self.safeName(t)).\(ext)"
+            title = t
+        }
+        try start(url: url, title: title, fileName: file, subfolder: kind.folder, metaFolder: kind.metaFolder,
+                  exactName: true, meta: meta, headers: headers)
     }
 
     // MARK: Descargar
@@ -80,9 +158,18 @@ final class DownloadManager: NSObject {
             throw err("Este vídeo viene por trozos (HLS) y no se puede descargar como archivo. Elija otro servidor.")
         }
         if url.scheme == "stremio" { throw err("Elija primero un stream para poder descargarlo.") }
+        try start(url: url, title: title, fileName: Self.fileName(title: title, url: url), subfolder: subfolder, metaFolder: nil, exactName: false, meta: nil, headers: headers)
+    }
+
+    private func start(url: URL, title: String, fileName: String, subfolder: String?, metaFolder: String?, exactName: Bool, meta: SeriesMeta?, headers: [String: String]) throws {
+        _ = try resolveFolder()
+        if url.pathExtension.lowercased() == "m3u8" || url.absoluteString.contains(".m3u8") {
+            throw err("Este vídeo viene por trozos (HLS) y no se puede descargar como archivo. Elija otro servidor.")
+        }
+        if url.scheme == "stremio" { throw err("Elija primero un stream para poder descargarlo.") }
         var req = URLRequest(url: url)
         headers.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
-        let job = Job(title: title, fileName: Self.fileName(title: title, url: url), subfolder: subfolder.map(Self.safeName2))
+        let job = Job(title: title, fileName: fileName, subfolder: subfolder.map(Self.safeName2), exactName: exactName, meta: meta, metaFolder: metaFolder.map(Self.safeName2))
         jobs.insert(job, at: 0)
         let task = session.downloadTask(with: req)
         tasks[task.taskIdentifier] = job.id
@@ -127,9 +214,10 @@ final class DownloadManager: NSObject {
                 var dest = folder
                 if let sub = job.subfolder, !sub.isEmpty { dest = folder.appendingPathComponent(sub, isDirectory: true) }
                 try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+                let fm = FileManager.default
                 var target = dest.appendingPathComponent(job.fileName)
                 var n = 2
-                while FileManager.default.fileExists(atPath: target.path) {
+                while !job.exactName && fm.fileExists(atPath: target.path) {
                     let base = (job.fileName as NSString).deletingPathExtension
                     let ext = (job.fileName as NSString).pathExtension
                     target = dest.appendingPathComponent("\(base) (\(n)).\(ext)")
@@ -138,15 +226,51 @@ final class DownloadManager: NSObject {
                 let coordinator = NSFileCoordinator()
                 var coordError: NSError?
                 var copyError: Error?
-                coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &coordError) { url in
-                    do { try FileManager.default.copyItem(at: tempFile, to: url) } catch { copyError = error }
+                // Se copia con un nombre oculto ".Episodio N.mp4.part" y se renombra al terminar,
+                // para que nadie (JustSet, Jellyfin) lea un archivo a medias.
+                let part = dest.appendingPathComponent("." + target.lastPathComponent + ".part")
+                try? fm.removeItem(at: part)
+                coordinator.coordinate(writingItemAt: part, options: .forReplacing, error: &coordError) { url in
+                    do { try fm.copyItem(at: tempFile, to: url) } catch { copyError = error }
                 }
-                try? FileManager.default.removeItem(at: tempFile)
-                if let e = coordError ?? copyError { throw e }
+                try? fm.removeItem(at: tempFile)
+                if let e = coordError ?? copyError { try? fm.removeItem(at: part); throw e }
+                if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+                try fm.moveItem(at: part, to: target)
+                if let meta = job.meta {
+                    let metaDir = job.metaFolder.map { folder.appendingPathComponent($0, isDirectory: true) } ?? dest
+                    await Self.writeSeriesFiles(meta, in: metaDir)
+                }
                 await MainActor.run { self.update(id) { $0.stage = .done } }
-                await JellyfinRefresher.refreshAll()
+                // JustSet ya avisa a Jellyfin cuando lo mueve; solo se refresca si no es una descarga para JustSet.
+                if job.meta == nil { await JellyfinRefresher.refreshAll() }
             } catch {
                 await MainActor.run { self.update(id) { $0.stage = .failed(error.localizedDescription) } }
+            }
+        }
+    }
+}
+
+extension DownloadManager {
+    /// cover.jpg y metadata.json en la carpeta de la serie (solo si aún no están).
+    nonisolated static func writeSeriesFiles(_ meta: SeriesMeta, in dir: URL) async {
+        let fm = FileManager.default
+        let json = dir.appendingPathComponent("metadata.json")
+        if !fm.fileExists(atPath: json.path) {
+            let dict: [String: Any] = ["name": meta.name, "imageUrl": meta.imageUrl?.absoluteString ?? "",
+                                       "description": meta.description, "genre": meta.genres]
+            if let data = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .withoutEscapingSlashes]) {
+                try? data.write(to: json, options: .atomic)
+            }
+        }
+        let cover = dir.appendingPathComponent("cover.jpg")
+        if let img = meta.imageUrl, !fm.fileExists(atPath: cover.path) {
+            var req = URLRequest(url: img)
+            meta.imageHeaders.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 0), data.count > 1000 {
+                let tmp = dir.appendingPathComponent(".cover.jpg.part")
+                if (try? data.write(to: tmp)) != nil { try? fm.moveItem(at: tmp, to: cover) }
             }
         }
     }
@@ -275,6 +399,10 @@ struct DownloadButton: View {
     let title: String
     var subfolder: String?
     var headers: [String: String] = [:]
+    /// Formato de JustSet (Importar/JustWatch/…); `episodeName` para series y anime.
+    var justSet: DownloadManager.JustSet?
+    var episodeName: String?
+    var meta: DownloadManager.SeriesMeta?
     var compact = false
     @State private var message: String?
 
@@ -282,7 +410,12 @@ struct DownloadButton: View {
         Button {
             guard let url else { return }
             do {
-                try DownloadManager.shared.download(url: url, title: title, subfolder: subfolder, headers: headers)
+                if let justSet {
+                    try DownloadManager.shared.downloadJustSet(url: url, kind: justSet, episode: episodeName,
+                                                               meta: meta ?? .init(name: title), headers: headers)
+                } else {
+                    try DownloadManager.shared.download(url: url, title: title, subfolder: subfolder, headers: headers)
+                }
                 message = "Descargando «\(title)» a su PC. Lo puede seguir en Ajustes › Descargas."
             } catch { message = error.localizedDescription }
         } label: {
