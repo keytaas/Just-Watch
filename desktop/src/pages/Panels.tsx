@@ -16,7 +16,7 @@ export type PanelId = "video" | "anime" | "manga" | "jav" | "hentai" | "hmanga";
 export const PANELS: Record<PanelId, { title: string; subtitle: string; sections: SectionId[]; exts: ("anime" | "hentai" | "jav" | "manga")[]; colors: [string, string] }> = {
   video: { title: "Películas y TV", subtitle: "Películas, series y canales", sections: ["movies", "series", "live", "other"], exts: [], colors: ["#f2404d", "#8c1a59"] },
   anime: { title: "Anime", subtitle: "Series y películas de anime", sections: ["anime"], exts: ["anime"], colors: ["#618cff", "#9e59ff"] },
-  manga: { title: "Manga", subtitle: "Manga, manhwa y webtoon", sections: ["manga"], exts: [], colors: ["#ff9e40", "#ff5959"] },
+  manga: { title: "Manga", subtitle: "Manga, manhwa y webtoon", sections: ["manga"], exts: ["manga"], colors: ["#ff9e40", "#ff5959"] },
   jav: { title: "JAV", subtitle: "Películas JAV en español", sections: ["jav"], exts: ["jav"], colors: ["#f23359", "#7326b3"] },
   hentai: { title: "Hentai", subtitle: "Anime +18", sections: ["hentai"], exts: ["hentai"], colors: ["#ff4d80", "#d926bf"] },
   hmanga: { title: "Hentai manga", subtitle: "Manga y doujin +18", sections: [], exts: ["manga"], colors: ["#ff4d80", "#d926bf"] },
@@ -136,7 +136,7 @@ export function SearchResults({ q, sections, extCats, music }: { q: string; sect
   const exts = Object.values(installed).filter((e) => {
     const c = categoryOf(e);
     if (!extCats.includes(c)) return false;
-    return c === "anime" ? (adultOk || !e.isNsfw) : adultOk;
+    return c === "anime" || c === "manga" ? (adultOk || !e.isNsfw) : adultOk;
   });
   const [media, setMedia] = useState<Item[] | null>(null);
   const [songs, setSongs] = useState<Song[] | null>(null);
@@ -266,7 +266,9 @@ export function PanelPage({ panel }: { panel: PanelId }) {
   const s = settings.use();
   const unlocked = ui.use().hUnlocked;
   const installed = extStore.use().installed;
-  const exts = Object.values(installed).filter((e) => (meta.exts as string[]).includes(categoryOf(e)) && (s.showNsfwExt || !e.isNsfw || panel !== "anime"));
+  const exts = Object.values(installed).filter((e) => (meta.exts as string[]).includes(categoryOf(e)) && (s.showNsfwExt || !e.isNsfw || panel !== "anime")
+    // Manga normal (MangaDex) y Hentai manga comparten carpeta: se separan por +18.
+    && (panel !== "manga" || !e.isNsfw) && (panel !== "hmanga" || !!e.isNsfw));
   const cats = usePanelCats(meta.sections);
   const [chip, setChip] = useState("all");
   const [q, setQ] = useState("");
