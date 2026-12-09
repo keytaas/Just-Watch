@@ -11,6 +11,7 @@ struct JustWatchApp: App {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         Theme.configureAppearance()
         _ = YTMAccount.shared
+        _ = DataSaver.shared   // empieza a vigilar la red (datos móviles / Datos reducidos)
     }
 
     var body: some Scene {

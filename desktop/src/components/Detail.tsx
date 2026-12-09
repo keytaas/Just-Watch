@@ -9,7 +9,7 @@ import type { PlayRequest } from "../lib/store";
 import { fileNameFor, proxied, startDownload, startCbz, startJustSet, type JustSetKind } from "../lib/native";
 import { library, settings } from "../lib/store";
 import { errText, play, toast, ui } from "../lib/ui";
-import { categoryOf, ext, extStore, isAnime, type MChapter, type MDetail, type MVideo } from "../mangayomi/runtime";
+import { categoryOf, ext, extStore, isAnime, pageRef, type MChapter, type MDetail, type MVideo, type PageRef } from "../mangayomi/runtime";
 import { Poster, Spinner, Tabs } from "./common";
 import { AddToList, FavButton } from "./Lists";
 import { extRef, itemRef } from "../lib/lists";
@@ -265,8 +265,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
     if (!e) return;
     setBusy(ch.url);
     try {
-      const raw = await ext.pages(extId, ch.url);
-      const pages = raw.map((p) => (typeof p === "string" ? { url: p } : { url: p.url, headers: p.headers }));
+      const pages = (await ext.resolvedPages(extId, ch.url)).map((p) => ({ url: p.url, headers: p.headers }));
       const img = d?.imageUrl || imageUrl;
       await startCbz({
         source: e.name, adult: !!e.isNsfw || categoryOf(e) !== "anime", title, chapter: ch.name, pages, poster: imageUrl,
@@ -357,6 +356,33 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
 }
 
 /** Lector de manga sencillo (vertical). */
+/** Página del lector. Si la fuente solo dio la página HTML (lazy), pide su imagen cuando está cerca de verse,
+ *  así al abrir un capítulo no se descarga todo de golpe. */
+function ReaderPage({ extId, page }: { extId: string; page: PageRef }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let off = false;
+    const show = async (p: PageRef) => {
+      const u = p.headers && Object.keys(p.headers).length ? await proxied(p.url, p.headers) : p.url;
+      if (!off) setSrc(u);
+    };
+    if (!page.lazy) { show(page); return () => { off = true; }; }
+    const el = box.current;
+    if (!el) return;
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((x) => x.isIntersecting)) return;
+      io.disconnect();
+      ext.image(extId, page).then(show).catch(() => { if (!off) setFailed(true); });
+    }, { rootMargin: "1200px 0px" });
+    io.observe(el);
+    return () => { off = true; io.disconnect(); };
+  }, [extId, page.url]);
+  if (src) return <img src={src} loading="lazy" referrerPolicy="no-referrer" alt="" />;
+  return <div ref={box} className="empty" style={{ minHeight: "70vh", width: "min(900px, 100%)" }}>{failed ? "No se pudo cargar esta página" : <Spinner />}</div>;
+}
+
 export function Reader({ extId, url, title, series, chapter }: { extId: string; url: string; title: string; series?: string; chapter?: number }) {
   const marked = useRef(false);
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -367,12 +393,12 @@ export function Reader({ extId, url, title, series, chapter }: { extId: string; 
       scrobble(series, chapter, "MANGA").then((m) => m && toast(m, "ok")).catch((x) => toast(errText(x), "err"));
     }
   };
-  const [pages, setPages] = useState<string[] | null>(null);
+  const [pages, setPages] = useState<PageRef[] | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     ext
       .pages(extId, url)
-      .then(async (list) => setPages(await Promise.all(list.map((p) => (typeof p === "string" ? p : p.headers ? proxied(p.url, p.headers) : p.url)))))
+      .then((list) => setPages(list.map(pageRef)))
       .catch((e) => setErr(errText(e)));
   }, [url]);
   useEffect(() => {
@@ -389,7 +415,7 @@ export function Reader({ extId, url, title, series, chapter }: { extId: string; 
       {err && <div className="empty err">{err}</div>}
       {!pages && !err && <Spinner label="Cargando páginas…" />}
       <div className="reader">
-        {pages?.map((p, i) => <img key={i} src={p} loading="lazy" referrerPolicy="no-referrer" alt="" />)}
+        {pages?.map((p, i) => <ReaderPage key={i} extId={extId} page={p} />)}
       </div>
     </motion.div>
   );

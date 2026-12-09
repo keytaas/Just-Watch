@@ -280,6 +280,8 @@
     class MProvider { get source() { return source; } }
     const globals = {
       MProvider, Client, Document, Element: MElement, SharedPreferences,
+      // La app pide cada imagen de manga al llegar a ella: getPageList puede dar {url, lazy: true} + getImageUrl(url).
+      JW_LAZY_PAGES: true,
       unpackJs, unpackJsAndCombine, getUrlWithoutDomain, parseDates, deobfuscateJsPassword,
       ...extractorGlobals,
     };

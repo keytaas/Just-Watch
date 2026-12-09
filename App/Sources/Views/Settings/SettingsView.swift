@@ -7,6 +7,7 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var model = model
+        @Bindable var saver = DataSaver.shared
         NavigationStack {
             Form {
                 Section {
@@ -22,6 +23,15 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Section {
+                    Toggle("Ahorrar datos también en Wi-Fi", isOn: $saver.always)
+                    LabeledContent("Ahora", value: saver.isOn ? (saver.always ? "Activo" : "Activo · datos móviles") : "Apagado")
+                } header: {
+                    Text("Ahorro de datos")
+                } footer: {
+                    Text("Se enciende solo con datos móviles o con «Datos reducidos» de iOS. Con él: vídeo a unos 480p, música en calidad baja, manga ligero, portadas más pequeñas y sin precargar la siguiente canción. Las descargas a su PC no cambian.")
+                }
+
                 Section("Fuentes") {
                     ForEach(model.sources) { source in
                         HStack(spacing: 12) {

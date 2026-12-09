@@ -310,7 +310,7 @@ struct ExtDetailScreen: View {
             do {
                 try DownloadManager.shared.downloadMangaChapter(source: e.name, adult: e.isNsfw || e.category != .anime,
                                                                 title: title, chapter: ch.name, meta: meta) {
-                    try await ExtensionHub.shared.pages(e, url: ch.url)
+                    try await ExtensionHub.shared.resolvedPages(e, url: ch.url)
                 }
                 notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)."
             } catch {
@@ -401,12 +401,37 @@ struct ExtDetailScreen: View {
 
 // MARK: - Lector
 
+/// Página del lector. Si la fuente solo dio la página HTML (lazy), pide su imagen al aparecer:
+/// así al abrir un capítulo no se descarga todo de golpe.
+struct ExtPageImage: View {
+    let ext: ExtensionInfo
+    let page: ExtPage
+    @State private var resolved: ExtPage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let resolved {
+                HeaderImage(url: resolved.url, headers: resolved.headers, fit: true, maxWidth: 1400)
+            } else if failed {
+                HeaderImage(url: nil, fit: true)
+            } else {
+                ShimmerView()
+            }
+        }
+        .task(id: page.url) {
+            guard resolved == nil else { return }
+            do { resolved = try await ExtensionHub.shared.image(ext, for: page) } catch { failed = true }
+        }
+    }
+}
+
 struct ExtReaderScreen: View {
     let ext: ExtensionInfo
     let chapter: ExtChapter
     let title: String
     @Environment(\.dismiss) private var dismiss
-    @State private var pages: [(URL, [String: String])]?
+    @State private var pages: [ExtPage]?
     @State private var error: String?
 
     var body: some View {
@@ -416,7 +441,7 @@ struct ExtReaderScreen: View {
                 LazyVStack(spacing: 2) {
                     if let pages {
                         ForEach(Array(pages.enumerated()), id: \.offset) { i, p in
-                            HeaderImage(url: p.0, headers: p.1, fit: true, maxWidth: 1400)
+                            ExtPageImage(ext: ext, page: p)
                                 .frame(maxWidth: .infinity, minHeight: 200)
                                 .onAppear {
                                     // Al llegar al final del capítulo se marca en AniList.

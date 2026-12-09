@@ -81,7 +81,7 @@ struct MangaReaderView: View {
         loading = true
         error = nil
         do {
-            let urls = try await model.manga.pages(for: chapter, dataSaver: model.mangaDataSaver)
+            let urls = try await model.manga.pages(for: chapter, dataSaver: model.mangaDataSaver || DataSaver.shared.isOn)
             pages = urls
             page = min(startPage, max(0, urls.count - 1))
             startPage = 0

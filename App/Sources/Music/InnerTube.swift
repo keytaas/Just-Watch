@@ -271,7 +271,7 @@ enum Parser {
         if s.hasPrefix("//") { s = "https:" + s }
         // Ask Google's image server for a bigger square image.
         if let r = s.range(of: #"=w\d+-h\d+"#, options: .regularExpression) {
-            s.replaceSubrange(r, with: "=w544-h544")
+            s.replaceSubrange(r, with: DataSaver.active ? "=w226-h226" : "=w544-h544")   // ahorro de datos: más pequeña
         }
         return URL(string: s)
     }

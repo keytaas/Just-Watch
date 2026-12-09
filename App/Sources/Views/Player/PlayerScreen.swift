@@ -31,6 +31,10 @@ final class PlayerController {
             : AVURLAsset(url: request.url, options: ["AVURLAssetHTTPHeaderFieldsKey": request.headers])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = request.isLive ? 4 : 0
+        if DataSaver.shared.isOn {   // ahorro de datos: ~480p (en HLS con varias calidades; Jellyfin ya manda la ligera)
+            item.preferredPeakBitRate = DataSaver.videoPeakBitRate
+            item.preferredMaximumResolution = DataSaver.videoMaxSize
+        }
         item.externalMetadata = Self.metadata(request)
 
         cancellables.removeAll()

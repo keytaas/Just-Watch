@@ -131,7 +131,7 @@ final class MangaDexProvider: MangaProvider {
             let type = J.str(rel["type"])
             let rattr = J.dict(rel["attributes"])
             if type == "cover_art", let file = J.str(rattr?["fileName"]) {
-                cover = URL(string: "https://uploads.mangadex.org/covers/\(id)/\(file).512.jpg")
+                cover = URL(string: "https://uploads.mangadex.org/covers/\(id)/\(file).\(DataSaver.active ? 256 : 512).jpg")
             } else if type == "author", author == nil {
                 author = J.str(rattr?["name"])
             }

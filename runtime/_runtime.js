@@ -7,6 +7,10 @@
 // Después de este archivo van _shared.js, el código de la extensión y:
 //   var __jwSource = mangayomiSources[0]; var __jwInstance = new DefaultExtension();
 
+// La app sabe pedir cada imagen de manga al llegar a ella: getPageList puede dar {url, lazy: true} (la página HTML)
+// y la extensión define getImageUrl(url) -> imagen (texto o {url, headers}).
+var JW_LAZY_PAGES = true;
+
 var console = {
   log: function () { __jwLog(Array.prototype.map.call(arguments, String).join(" ")); },
   warn: function () { __jwLog("⚠ " + Array.prototype.map.call(arguments, String).join(" ")); },

@@ -79,15 +79,17 @@ final class JellyfinSource: MediaSource {
 
     private func image(_ id: String, _ type: String, tag: String?) -> URL? {
         guard let tag else { return nil }
-        return URL(string: base.absoluteString + "/Items/\(id)/Images/\(type)?maxHeight=600&quality=85&tag=\(tag)")
+        let small = DataSaver.active   // ahorro de datos: portadas más pequeñas
+        return URL(string: base.absoluteString + "/Items/\(id)/Images/\(type)?maxHeight=\(small ? 300 : 600)&quality=\(small ? 70 : 85)&tag=\(tag)")
     }
 
     func streamURL(id: String, type: String) -> URL? {
         guard let token else { return nil }
+        let saver = DataSaver.active   // ahorro de datos: audio a 128 kbps, vídeo a ~480p y 1.5 Mbps
         if type == "Audio" {
-            return URL(string: base.absoluteString + "/Audio/\(id)/universal?api_key=\(token)&UserId=\(userID ?? "")&DeviceId=\(Self.deviceID)&Container=mp3,aac,m4a,flac,alac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac&MaxStreamingBitrate=320000")
+            return URL(string: base.absoluteString + "/Audio/\(id)/universal?api_key=\(token)&UserId=\(userID ?? "")&DeviceId=\(Self.deviceID)&Container=mp3,aac,m4a,flac,alac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac&MaxStreamingBitrate=\(saver ? 128_000 : 320_000)")
         }
-        return URL(string: base.absoluteString + "/Videos/\(id)/master.m3u8?api_key=\(token)&MediaSourceId=\(id)&DeviceId=\(Self.deviceID)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MaxStreamingBitrate=40000000&RequireAvc=false")
+        return URL(string: base.absoluteString + "/Videos/\(id)/master.m3u8?api_key=\(token)&MediaSourceId=\(id)&DeviceId=\(Self.deviceID)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MaxStreamingBitrate=\(saver ? 1_500_000 : 40_000_000)&RequireAvc=false" + (saver ? "&MaxWidth=854&MaxHeight=480" : ""))
     }
 
     private func item(_ d: [String: Any], category: String?) -> MediaItem? {

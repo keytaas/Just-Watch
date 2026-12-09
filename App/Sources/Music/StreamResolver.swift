@@ -19,8 +19,13 @@ actor StreamResolver {
     private var cache: [String: ResolvedStream] = [:]
 
     func resolve(videoID: String) async throws -> ResolvedStream {
-        if let hit = cache[videoID], Date().timeIntervalSince(hit.resolvedAt) < 4 * 3600 { return hit }
-        let preference = AudioQualityPreference(rawValue: UserDefaults.standard.string(forKey: "audioQuality") ?? "") ?? .best
+        // El modo de ahorro de datos (datos móviles o el interruptor) fuerza la calidad baja; cada calidad tiene su caché.
+        let saver = DataSaver.active
+        let key = saver ? videoID + "#ahorro" : videoID
+        if let hit = cache[key], Date().timeIntervalSince(hit.resolvedAt) < 4 * 3600 { return hit }
+        let preference: AudioQualityPreference = saver
+            ? .dataSaver
+            : AudioQualityPreference(rawValue: UserDefaults.standard.string(forKey: "audioQuality") ?? "") ?? .best
         let streams = try await YouTube(videoID: videoID, methods: [.local, .remote]).streams
 
         // AAC in .m4a plays everywhere through AVPlayer; other audio-only formats only if the device can decode them.
@@ -41,11 +46,11 @@ actor StreamResolver {
         }
         try await stream.waitUntilAvailable()
         let resolved = ResolvedStream(url: stream.url, label: Self.label(for: stream), resolvedAt: Date())
-        cache[videoID] = resolved
+        cache[key] = resolved
         return resolved
     }
 
-    func invalidate(_ videoID: String) { cache[videoID] = nil }
+    func invalidate(_ videoID: String) { cache[videoID] = nil; cache[videoID + "#ahorro"] = nil }
 
     private static func label(for stream: YouTubeKit.Stream) -> String {
         let codec: String

@@ -11,6 +11,10 @@ App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en a
 - Sección **H** que se puede ocultar o proteger con Face ID.
 - Continuar viendo, favoritos, Picture in Picture y AirPlay.
 - Si un archivo no lo abre el reproductor de iOS (MKV, AVI…), ofrece abrirlo en VLC, Infuse u Outplayer.
+- **Ahorro de datos** (`Services/DataSaver.swift`): se enciende solo con datos móviles o «Datos reducidos» de iOS, o siempre
+  desde Ajustes. Vídeo a ~480p, música en calidad baja, manga ligero, portadas pequeñas y sin precargar la siguiente canción.
+- **Manga perezoso:** si una fuente da `{url, lazy: true}` en `getPageList`, la app pide cada imagen a su `getImageUrl` al llegar
+  a ella, en vez de abrir todo el capítulo al elegirlo. Las fuentes lo saben por la variable `JW_LAZY_PAGES` del entorno.
 
 ## Música (antes JustListen)
 

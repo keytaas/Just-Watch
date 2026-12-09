@@ -34,7 +34,10 @@ export interface MPage { list: MItem[]; hasNextPage: boolean }
 export interface MChapter { name: string; url: string; scanlator?: string; dateUpload?: string }
 export interface MDetail { title?: string; name?: string; description?: string; author?: string; genre?: string[]; status?: number; imageUrl?: string; chapters?: MChapter[]; episodes?: MChapter[]; link?: string }
 export interface MVideo { url: string; originalUrl?: string; quality: string; headers?: Record<string, string>; subtitles?: { file: string; label: string }[] }
-export type MPageImg = string | { url: string; headers?: Record<string, string> };
+/** Página de manga. Con `lazy`, `url` es la página HTML de la fuente: la imagen sale de getImageUrl al llegar a ella. */
+export type MPageImg = string | { url: string; headers?: Record<string, string>; lazy?: boolean };
+export type PageRef = { url: string; headers?: Record<string, string>; lazy?: boolean };
+export const pageRef = (p: MPageImg): PageRef => (typeof p === "string" ? { url: p } : p);
 
 export const extStore = createStore<{ installed: Record<string, Installed> }>("jw.mangayomi", { installed: {} });
 
@@ -177,6 +180,20 @@ export const ext = {
   detail: (id: string, url: string) => cleanDetail(callExt<MDetail>(id, "getDetail", url), url),
   videos: (id: string, url: string) => callExt<MVideo[]>(id, "getVideoList", url),
   pages: (id: string, url: string) => callExt<MPageImg[]>(id, "getPageList", url),
+  /** La imagen de una página perezosa (getImageUrl de la extensión); las demás ya lo son. */
+  async image(id: string, p: PageRef): Promise<PageRef> {
+    if (!p.lazy) return p;
+    const r = await callExt<MPageImg | null>(id, "getImageUrl", p.url);
+    if (!r) throw new Error("La fuente no dio la imagen de esta página");
+    const x = pageRef(r);
+    return { url: x.url, headers: x.headers ?? p.headers };
+  },
+  /** Todas las imágenes del capítulo, ya resueltas (para descargarlo entero). */
+  async resolvedPages(id: string, url: string): Promise<PageRef[]> {
+    const out: PageRef[] = [];
+    for (const p of await callExt<MPageImg[]>(id, "getPageList", url)) out.push(await ext.image(id, pageRef(p)));
+    return out;
+  },
   /** Cabeceras para las imágenes, si la extensión las pide (getHeaders). */
   async imageHeaders(id: string): Promise<Record<string, string> | null> {
     const e = extStore.get().installed[id];

@@ -341,7 +341,8 @@ final class MusicPlayer {
     }
 
     private func prefetchNext() {
-        guard let i = currentIndex, i + 1 < queue.count, let videoID = queue[i + 1].videoID else { return }
+        guard !DataSaver.active,   // ahorro de datos: nada por adelantado
+              let i = currentIndex, i + 1 < queue.count, let videoID = queue[i + 1].videoID else { return }
         Task.detached(priority: .utility) { _ = try? await StreamResolver.shared.resolve(videoID: videoID) }
     }
 

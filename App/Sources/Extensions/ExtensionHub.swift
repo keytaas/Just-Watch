@@ -50,6 +50,14 @@ struct ExtVideo: Identifiable, Hashable {
     let headers: [String: String]
 }
 
+/// Página de un capítulo de manga. Con `lazy`, `url` es la página HTML de la fuente y la imagen
+/// se pide a `getImageUrl` de la extensión al llegar a ella (ver `ExtensionHub.image`).
+struct ExtPage: Sendable {
+    let url: URL
+    let headers: [String: String]
+    let lazy: Bool
+}
+
 /// Navegación hacia las pantallas de extensiones.
 enum ExtRoute: Hashable {
     case source(ExtensionInfo)
@@ -184,13 +192,35 @@ final class ExtensionHub {
         }
     }
 
-    func pages(_ e: ExtensionInfo, url: String) async throws -> [(URL, [String: String])] {
+    func pages(_ e: ExtensionInfo, url: String) async throws -> [ExtPage] {
         let raw = try await engine(e).call("getPageList", [url]) as? [Any] ?? []
-        return raw.compactMap { p in
-            if let s = p as? String, let u = URL(string: s) { return (u, [:]) }
-            if let m = p as? [String: Any], let s = m["url"] as? String, let u = URL(string: s) { return (u, m["headers"] as? [String: String] ?? [:]) }
-            return nil
+        return raw.compactMap(Self.extPage)
+    }
+
+    private static func extPage(_ p: Any) -> ExtPage? {
+        if let s = p as? String, let u = URL(string: s) { return ExtPage(url: u, headers: [:], lazy: false) }
+        if let m = p as? [String: Any], let s = m["url"] as? String, let u = URL(string: s) {
+            return ExtPage(url: u, headers: m["headers"] as? [String: String] ?? [:], lazy: m["lazy"] as? Bool ?? false)
         }
+        return nil
+    }
+
+    /// La imagen de una página: las perezosas se piden ahora a la extensión; las demás ya lo son.
+    func image(_ e: ExtensionInfo, for p: ExtPage) async throws -> ExtPage {
+        guard p.lazy else { return p }
+        let raw = try await engine(e).call("getImageUrl", [p.url.absoluteString])
+        guard let r = Self.extPage(raw), !r.lazy else { throw JSExtensionEngine.Failure.badResult }
+        return ExtPage(url: r.url, headers: r.headers.isEmpty ? p.headers : r.headers, lazy: false)
+    }
+
+    /// Todas las imágenes del capítulo, ya resueltas (para descargarlo entero como .cbz).
+    func resolvedPages(_ e: ExtensionInfo, url: String) async throws -> [(URL, [String: String])] {
+        var out: [(URL, [String: String])] = []
+        for p in try await pages(e, url: url) {
+            let r = try await image(e, for: p)
+            out.append((r.url, r.headers))
+        }
+        return out
     }
 
     /// Cabeceras para las portadas, si la extensión define getHeaders (algunas piden Referer).
