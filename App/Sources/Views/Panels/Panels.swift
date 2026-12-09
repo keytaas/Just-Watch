@@ -80,26 +80,9 @@ struct ExploreHub: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(ExploreKind.allCases) { k in
-                        let on = k == current
-                        let colors = adult ? k.adultColors : k.colors
-                        Button { withAnimation(.snappySpring) { kind = k } } label: {
-                            Label(adult ? k.adultTitle : k.title, systemImage: k.icon)
-                                .labelStyle(CompactLabel())
-                                .font(.footnote.weight(.bold))
-                                .lineLimit(1)
-                                .padding(.horizontal, 12).padding(.vertical, 7)
-                                .foregroundStyle(on ? .white : .white.opacity(0.75))
-                                .background {
-                                    if on {
-                                        Capsule().fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                                            .matchedGeometryEffect(id: "top", in: ns)
-                                            .shadow(color: colors[0].opacity(0.45), radius: 8, y: 3)
-                                    } else {
-                                        Capsule().fill(Theme.surface)
-                                    }
-                                }
+                        KindChip(kind: k, adult: adult, on: k == current, ns: ns) {
+                            withAnimation(.snappySpring) { kind = k }
                         }
-                        .buttonStyle(PressableStyle(scale: 0.94))
                     }
                 }
                 .padding(.leading)
@@ -113,7 +96,7 @@ struct ExploreHub: View {
                     }
                     .font(.caption.weight(.heavy))
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .foregroundStyle(adultOn ? .white : .white.opacity(0.7))
+                    .foregroundStyle(adultOn ? Color.white : Color.white.opacity(0.7))
                     .background(Capsule().fill(adultOn ? AnyShapeStyle(AppSection.hentai.gradient) : AnyShapeStyle(Theme.surface)))
                 }
                 .buttonStyle(PressableStyle(scale: 0.94))
@@ -125,6 +108,50 @@ struct ExploreHub: View {
         .background(.bar)
         .sensoryFeedback(.selection, trigger: current)
         .sensoryFeedback(.impact(weight: .light), trigger: adultOn)
+    }
+}
+
+/// Un chip del selector de Explorar.
+private struct KindChip: View {
+    let kind: ExploreKind
+    let adult: Bool
+    let on: Bool
+    let ns: Namespace.ID
+    let action: () -> Void
+
+    var body: some View {
+        let colors = adult ? kind.adultColors : kind.colors
+        Button(action: action) {
+            Label(adult ? kind.adultTitle : kind.title, systemImage: kind.icon)
+                .labelStyle(CompactLabel())
+                .font(.footnote.weight(.bold))
+                .lineLimit(1)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .foregroundStyle(on ? Color.white : Color.white.opacity(0.75))
+                .background { background(colors) }
+        }
+        .buttonStyle(PressableStyle(scale: 0.94))
+    }
+
+    @ViewBuilder
+    private func background(_ colors: [Color]) -> some View {
+        if on {
+            Capsule().fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .matchedGeometryEffect(id: "top", in: ns)
+                .shadow(color: colors[0].opacity(0.45), radius: 8, y: 3)
+        } else {
+            Capsule().fill(Theme.surface)
+        }
+    }
+}
+
+/// Icono pequeño pegado al texto (para los chips).
+struct CompactLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.caption.weight(.bold))
+            configuration.title
+        }
     }
 }
 
