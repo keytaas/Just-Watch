@@ -29,7 +29,11 @@ enum HLSDownloader {
     static func validateVideo(at url: URL) -> String? {
         guard let h = try? FileHandle(forReadingFrom: url) else { return "No se pudo leer el archivo descargado." }
         defer { try? h.close() }
-        let head = (try? h.read(upToCount: 512)) ?? Data()
+        return validateHead((try? h.read(upToCount: 512)) ?? Data())
+    }
+
+    /// Lo mismo, sobre los primeros bytes.
+    static func validateHead(_ head: Data) -> String? {
         if head.isEmpty { return "El archivo descargado está vacío." }
         if isPlaylist(head) { return "Se descargó la lista HLS en vez del vídeo." }
         let b = [UInt8](head)
@@ -44,6 +48,52 @@ enum HLSDownloader {
             return "El servidor devolvió texto en vez de vídeo: «\(snippet)…»"
         }
         return nil
+    }
+
+    // MARK: Probar un servidor
+
+    /// Lee como mucho `limit` bytes del principio de una URL sin bajar el archivo entero.
+    static func head(_ url: URL, headers: [String: String], limit: Int) async throws -> Data {
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        headers.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
+        let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 200
+        guard (200..<300).contains(code) else { bytes.task.cancel(); throw Failure.msg("respondió \(code)") }
+        var out = Data()
+        out.reserveCapacity(min(limit, 64 * 1024))
+        for try await b in bytes {
+            out.append(b)
+            if out.count >= limit { break }
+        }
+        bytes.task.cancel()
+        return out
+    }
+
+    /// ¿Este servidor da vídeo de verdad? Mira el principio del archivo o, si es HLS, el de su primer trozo.
+    /// Devuelve nil si vale, o el motivo si no.
+    static func probe(_ url: URL, headers: [String: String]) async -> String? {
+        do {
+            var data = try await head(url, headers: headers, limit: 2048)
+            guard isPlaylist(data) else { return validateHead(data.prefix(512)) }
+            var playlistURL = url
+            data = try await head(url, headers: headers, limit: 4 * 1024 * 1024)
+            var text = String(decoding: data, as: UTF8.self)
+            for _ in 0..<3 {
+                guard let v = bestVariant(text, base: playlistURL) else { break }
+                text = String(decoding: try await head(v, headers: headers, limit: 4 * 1024 * 1024), as: UTF8.self)
+                playlistURL = v
+            }
+            let media = try parseMedia(text, base: playlistURL)
+            let first = media.segments[0]
+            let seg = try await head(media.initURL ?? first.url, headers: headers, limit: 512)
+            // Un trozo cifrado es binario sin firma: basta con que no sea texto.
+            if first.keyURL != nil && media.initURL == nil {
+                return isPlaylist(seg) || seg.allSatisfy({ ($0 >= 0x20 && $0 < 0x7F) || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }) ? "el trozo es texto" : nil
+            }
+            return validateHead(seg)
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     // MARK: Lista
