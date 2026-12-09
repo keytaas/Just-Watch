@@ -50,6 +50,7 @@ pub fn run() {
             ytmusic::ytm_logged_in,
             ytmusic::ytm_set_cookies,
             ytmusic::ytm_call,
+            ytmusic::ytm_play,
             anilist::anilist_login,
         ])
         .run(tauri::generate_context!())

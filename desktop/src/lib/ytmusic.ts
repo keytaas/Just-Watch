@@ -8,6 +8,8 @@ invoke<boolean>("ytm_logged_in").then((v) => ytm.set({ loggedIn: v }));
 listen("ytm://logged-in", () => ytm.set({ loggedIn: true }));
 
 export const ytmLogin = () => invoke("ytm_login");
+/** Abre la canción en la ventana «YouTube Music» de la app (una sola, reutilizada). */
+export const ytmPlay = (videoId: string) => invoke("ytm_play", { videoId });
 export const ytmLogout = async () => {
   await invoke("ytm_logout");
   ytm.set({ loggedIn: false });

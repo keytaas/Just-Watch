@@ -134,6 +134,7 @@ final class MusicPlayer {
         let fresh = songs.filter { !existing.contains($0.videoID) }.map(\.queueItem)
         queue.append(contentsOf: fresh)
         originalOrder.append(contentsOf: fresh)
+        prefetchNext()   // la radio llega después de la primera canción: preparar ya las siguientes
     }
 
     /// Keeps the queue going with related songs when it is about to run out.
@@ -274,6 +275,7 @@ final class MusicPlayer {
             isLoading = false
             qualityLabel = Self.fileLabel(url)
             start(AVPlayerItem(url: url), for: item, generation: generation)
+            prefetchNext()
         case .youtube(let videoID):
             isLoading = true
             if !isRetry { Task.detached(priority: .utility) { await InnerTube.shared.recordPlay(videoID) } }
@@ -283,6 +285,7 @@ final class MusicPlayer {
                     guard generation == self.loadGeneration else { return }
                     self.qualityLabel = stream.label
                     self.start(AVPlayerItem(url: stream.url), for: item, generation: generation)
+                    self.prefetchNext()   // en cuanto esta tiene enlace, sin esperar a que suene
                 } catch {
                     guard generation == self.loadGeneration else { return }
                     self.failed(item, error: error)
@@ -309,7 +312,6 @@ final class MusicPlayer {
                     self.consecutiveFailures = 0
                     if observed.duration.seconds.isFinite { self.duration = observed.duration.seconds }
                     self.updateNowPlaying()
-                    self.prefetchNext()
                 case .failed:
                     self.failed(item, error: error ?? URLError(.cannotLoadFromNetwork))
                 default: break
@@ -340,10 +342,15 @@ final class MusicPlayer {
         }
     }
 
+    /// Deja listos los enlaces de las 2 siguientes canciones de YouTube (una tras otra, para no quitarle red a la actual).
+    /// Lo ya resuelto o en curso no se repite: StreamResolver lo reutiliza.
     private func prefetchNext() {
-        guard !DataSaver.active,   // ahorro de datos: nada por adelantado
-              let i = currentIndex, i + 1 < queue.count, let videoID = queue[i + 1].videoID else { return }
-        Task.detached(priority: .utility) { _ = try? await StreamResolver.shared.resolve(videoID: videoID) }
+        guard !DataSaver.active, let i = currentIndex else { return }   // ahorro de datos: nada por adelantado
+        let ids = queue.dropFirst(i + 1).prefix(2).compactMap(\.videoID)
+        guard !ids.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for id in ids { _ = try? await StreamResolver.shared.resolve(videoID: id) }
+        }
     }
 
     private static func fileLabel(_ url: URL) -> String {

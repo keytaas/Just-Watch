@@ -2,9 +2,8 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, RefreshCw, ThumbsUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Empty, PageWrap, Spinner, Tabs } from "../components/common";
-import { openExternal } from "../lib/native";
 import { errText, toast } from "../lib/ui";
-import { account, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
+import { account, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmPlay, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
 
 const likedIds = new Set<string>();
 
@@ -84,7 +83,7 @@ function SongList({ songs }: { songs: Song[] }) {
         return (
           <div key={s.videoId + i}>
             {head && <div className="nav-label" style={{ paddingLeft: 10 }}>{head}</div>}
-            <motion.div className="song wide" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => openExternal(`https://music.youtube.com/watch?v=${s.videoId}`)}>
+            <motion.div className="song wide" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => ytmPlay(s.videoId).catch((e) => toast(errText(e), "err"))}>
               <span className="n">{i + 1}</span>
               <img src={s.thumb} alt="" referrerPolicy="no-referrer" />
               <div style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.artist}{s.album ? ` · ${s.album}` : ""}</small></div>

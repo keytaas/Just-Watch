@@ -5,11 +5,10 @@ import { Card, Chips, Empty, PageWrap, Spinner } from "../components/common";
 import { categories, classify, items, SECTIONS, type Category, type Item, type Kind, type SectionId } from "../lib/catalog";
 import { proxiedSync, proxyPort } from "../lib/native";
 import { settings } from "../lib/store";
-import { errText, go, ui } from "../lib/ui";
-import { search as ytSearch, ytm, type Song } from "../lib/ytmusic";
+import { errText, go, toast, ui } from "../lib/ui";
+import { search as ytSearch, ytm, ytmPlay, type Song } from "../lib/ytmusic";
 import { categoryOf, ext, extStore, type Installed, type MItem } from "../mangayomi/runtime";
 import { ExtSourceRow, HLock, loadItems, openItem } from "./Catalog";
-import { openExternal } from "../lib/native";
 
 export type PanelId = "video" | "anime" | "manga" | "jav" | "hentai" | "hmanga";
 
@@ -163,7 +162,7 @@ export function SearchResults({ q, sections, extCats, music }: { q: string; sect
         <>
           <div className="row-head"><h2>Música</h2></div>
           {songs.slice(0, 12).map((x) => (
-            <div key={x.videoId} className="song" onClick={() => openExternal(`https://music.youtube.com/watch?v=${x.videoId}`)}>
+            <div key={x.videoId} className="song" onClick={() => ytmPlay(x.videoId).catch((e) => toast(errText(e), "err"))}>
               <img src={x.thumb} alt="" referrerPolicy="no-referrer" />
               <div style={{ minWidth: 0 }}><b>{x.title}</b><small>{x.artist}</small></div>
             </div>

@@ -12,7 +12,7 @@ App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en a
 - Continuar viendo, favoritos, Picture in Picture y AirPlay.
 - Si un archivo no lo abre el reproductor de iOS (MKV, AVI…), ofrece abrirlo en VLC, Infuse u Outplayer.
 - **Ahorro de datos** (`Services/DataSaver.swift`): se enciende solo con datos móviles o «Datos reducidos» de iOS, o siempre
-  desde Ajustes. Vídeo a ~480p, música en calidad baja, manga ligero, portadas pequeñas y sin precargar la siguiente canción.
+  desde Ajustes. Vídeo a ~480p, música en calidad baja, manga ligero, portadas pequeñas y sin precargar las siguientes canciones.
 - **Manga perezoso:** si una fuente da `{url, lazy: true}` en `getPageList`, la app pide cada imagen a su `getImageUrl` al llegar
   a ella, en vez de abrir todo el capítulo al elegirlo. Las fuentes lo saben por la variable `JW_LAZY_PAGES` del entorno.
 
@@ -21,6 +21,8 @@ App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en a
 La pestaña **Música** trae el reproductor de JustListen dentro de la misma app, para no gastar otro hueco de sideload:
 inicio y búsqueda de YouTube Music, radio automática, biblioteca y listas, cola, temporizador, AirPlay,
 insignia de calidad y audio espacial. El código está en `App/Sources/Music/`. Al empezar un vídeo, la música se pausa.
+Sacar el enlace de audio de YouTube tarda unos segundos: `StreamResolver` guarda los enlaces en disco (Caches, solo texto,
+máx. 300) hasta que caducan (~6 h) y prepara las 2 siguientes canciones en cuanto la actual tiene enlace (no con ahorro de datos).
 
 ## Escritorio (Windows y Mac)
 

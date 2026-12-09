@@ -106,8 +106,10 @@ pub fn ytm_set_cookies(app: AppHandle, cookies: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn ytm_logout(app: AppHandle) -> Result<(), String> {
     let _ = std::fs::remove_file(cookie_file(&app)?);
-    if let Some(w) = app.get_webview_window("ytm-login") {
-        let _ = w.close();
+    for label in ["ytm-login", "ytm-player"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.close();
+        }
     }
     // Cierra la sesión de Google del almacén de la webview, en una ventana oculta.
     let w = WebviewWindowBuilder::new(&app, "ytm-logout", WebviewUrl::External("https://accounts.google.com/Logout".parse().unwrap()))
@@ -119,6 +121,33 @@ pub async fn ytm_logout(app: AppHandle) -> Result<(), String> {
         })
         .build();
     let _ = w;
+    Ok(())
+}
+
+/// Abre la canción en una sola ventana «YouTube Music» de la app (misma sesión que el login).
+/// La primera vez carga la web; después reutiliza esa ventana en vez de abrir el navegador cada vez.
+/// La ventana no tiene permisos de la app (la capacidad `default` es solo de `main`).
+#[tauri::command]
+pub fn ytm_play(app: AppHandle, video_id: String) -> Result<(), String> {
+    if video_id.is_empty() || video_id.len() > 32 || !video_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Id de canción no válido".into());
+    }
+    let url: tauri::Url = format!("{ORIGIN}/watch?v={video_id}").parse().map_err(|e: url::ParseError| e.to_string())?;
+    if let Some(w) = app.get_webview_window("ytm-player") {
+        w.navigate(url).map_err(|e| e.to_string())?;
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let mut b = WebviewWindowBuilder::new(&app, "ytm-player", WebviewUrl::External(url))
+        .title("YouTube Music")
+        .inner_size(1000.0, 720.0)
+        .center();
+    if let Some(ua) = LOGIN_UA {
+        b = b.user_agent(ua);
+    }
+    b.build().map_err(|e| e.to_string())?;
     Ok(())
 }
 

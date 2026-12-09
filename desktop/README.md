@@ -16,6 +16,7 @@ Un solo código genera el instalador de Windows (`.msi` / `.exe`) y el de Mac (`
   y al terminar se llama a `POST /Library/Refresh` de Jellyfin.
 - **AniList** con OAuth oficial: al ver el 85 % de un episodio de anime se marca en su lista.
 - **YouTube Music** con inicio de sesión dentro de la app: historial, «Me gusta» y estadísticas de lo que escucha.
+  Al tocar una canción se abre en una sola ventana «YouTube Music» de la app (misma sesión, reutilizada), no en el navegador.
 - Reproductor con HLS, reanudación, atajos (espacio, ←/→, F, Esc) y proxy local para Referer y CORS.
 
 ## Configurar AniList
