@@ -319,15 +319,16 @@ struct ExtDetailScreen: View {
         }
     }
 
-    /// Descarga el primer vídeo descargable (no HLS) del episodio a la carpeta de su PC.
+    /// Descarga el primer vídeo directo del episodio (o, si no hay, el HLS) a la carpeta de su PC.
     private func downloadEpisode(_ ch: ExtChapter) {
         busy = ch.url
         Task {
             defer { busy = nil }
             do {
                 let list = try await ExtensionHub.shared.videos(ext, url: ch.url)
-                guard let v = list.first(where: { !$0.url.contains(".m3u8") }), let url = URL(string: v.url) else {
-                    notice = "Ese episodio solo tiene vídeos por trozos (HLS); no se puede descargar como archivo."
+                // Mejor un archivo directo; si solo hay HLS, se bajan sus trozos y se unen.
+                guard let v = list.first(where: { !$0.url.contains("m3u8") }) ?? list.first, let url = URL(string: v.url) else {
+                    notice = "Ese episodio no tiene vídeos para descargar."
                     return
                 }
                 let title = detail?.name.isEmpty == false ? detail!.name : item.name

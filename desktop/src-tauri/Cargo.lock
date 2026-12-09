@@ -2287,7 +2287,9 @@ dependencies = [
 name = "justwatch-desktop"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "axum",
+ "cbc",
  "futures-util",
  "hex",
  "reqwest 0.12.28",

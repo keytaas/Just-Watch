@@ -283,15 +283,13 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
     try {
       const nm = `${title} - ${ch.name}`;
       let url = v.url;
-      if (/\.m3u8/i.test(url)) {
-        toast("Este vídeo es HLS (por trozos); se abrirá en el reproductor. Descargar HLS llegará pronto.", "err");
-        return;
-      }
-      if (v.headers && Object.keys(v.headers).length) url = await proxied(url, v.headers);
+      // HLS (.m3u8): la app baja los trozos y los une; va directo, con el Referer de la fuente.
+      const hls = /\.m3u8|\/m3u8\//i.test(url);
+      if (!hls && v.headers && Object.keys(v.headers).length) url = await proxied(url, v.headers);
       const img = imageUrl || d?.imageUrl;
       const jav = !!e && categoryOf(e) === "jav";
       await startJustSet({
-        url, poster: img, episode: ch.name,
+        url, poster: img, episode: ch.name, headers: hls ? v.headers : undefined,
         kind: jav ? { jav: title } : { anime: { series: title, adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw) } },
         meta: { name: title, imageUrl: img && !img.includes("127.0.0.1") ? img : d?.imageUrl, description: d?.description, genre: d?.genre ?? [], imageReferer: e?.baseUrl },
       });

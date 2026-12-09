@@ -145,7 +145,7 @@ async fn handle(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_lowercase();
-    let is_m3u8 = ctype.contains("mpegurl") || final_url.path().ends_with(".m3u8");
+    let is_m3u8 = ctype.contains("mpegurl") || final_url.path().ends_with(".m3u8") || final_url.path().contains("/m3u8/");
 
     if is_m3u8 {
         let text = resp.text().await.unwrap_or_default();

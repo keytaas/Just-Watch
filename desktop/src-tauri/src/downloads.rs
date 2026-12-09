@@ -317,8 +317,13 @@ async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: A
     if !resp.status().is_success() {
         return Err(format!("El servidor respondió {}", resp.status()));
     }
-    let total = resp.content_length();
-    let final_name = sanitize(&req.file_name);
+    let mut total = resp.content_length();
+    let is_hls_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .map_or(false, |t| t.to_lowercase().contains("mpegurl"));
+    let mut final_name = sanitize(&req.file_name);
     // Con JustSet la subcarpeta va dentro de Importar (JustWatch/<Fuente>/<Serie>).
     let mut write_dir = import_dir.clone();
     if cfg.justset {
@@ -329,15 +334,54 @@ async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: A
         }
         tokio::fs::create_dir_all(&write_dir).await.map_err(|e| e.to_string())?;
     }
-    let target = write_dir.join(&final_name);
+    let mut target = write_dir.join(&final_name);
     // Oculto y con .part mientras baja: nadie (JustSet, Jellyfin) ve un archivo a medias.
     let part = write_dir.join(format!(".{final_name}.part"));
-    let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
 
     let mut received: u64 = 0;
     let mut stream = resp.bytes_stream();
     let started = Instant::now();
     let mut last = Instant::now() - Duration::from_secs(1);
+
+    // HLS: la respuesta es una lista .m3u8 (por tipo, por URL o por contenido) y hay que bajar sus segmentos.
+    let first = match stream.next().await {
+        Some(c) => c.map_err(|e| e.to_string())?.to_vec(),
+        None => vec![],
+    };
+    if crate::hls::is_playlist(&first) || (is_hls_type && first.len() < 4096 && crate::hls::looks_like_url(&req.url)) {
+        let mut playlist = first;
+        while let Some(c) = stream.next().await {
+            playlist.extend_from_slice(&c.map_err(|e| e.to_string())?);
+        }
+        if !crate::hls::is_playlist(&playlist) {
+            return Err("El servidor dijo que era HLS pero no envió una lista válida.".into());
+        }
+        let (app2, id2) = (app.clone(), id.clone());
+        let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let outcome = crate::hls::download(&client, &req.url, playlist, req.referer.as_deref(), &target, &part, &cancel, |got, est| {
+            if last_emit.elapsed() > Duration::from_millis(300) {
+                last_emit = Instant::now();
+                let speed = got as f64 / started.elapsed().as_secs_f64().max(0.001);
+                emit(&app2, Progress { id: id2.clone(), stage: "downloading", received: got, total: est, speed, message: None, path: None });
+            }
+        })
+        .await?;
+        let Some(out) = outcome else {
+            emit(app, Progress { id, stage: "cancelled", received: 0, total: None, speed: 0.0, message: None, path: None });
+            return Ok(());
+        };
+        received = out.bytes;
+        total = Some(out.bytes);
+        if out.path != target {
+            final_name = out.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            target = out.path;
+        }
+        return finish(app, &client, &req, &cfg, id, &import_dir, &write_dir, target, final_name, received, total).await;
+    }
+
+    let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+    file.write_all(&first).await.map_err(|e| e.to_string())?;
+    received += first.len() as u64;
     while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
             drop(file);
@@ -356,8 +400,39 @@ async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: A
     }
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
+    // Un vídeo que resulta ser texto (lista, página de error) no se guarda.
+    if is_video_name(&final_name) {
+        if let Err(e) = crate::hls::validate_video(&part) {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(e);
+        }
+    }
     tokio::fs::rename(&part, &target).await.map_err(|e| e.to_string())?;
+    finish(app, &client, &req, &cfg, id, &import_dir, &write_dir, target, final_name, received, total).await
+}
 
+fn is_video_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    [".mp4", ".mkv", ".ts", ".m4v", ".mov", ".avi", ".webm", ".flv"].iter().any(|e| n.ends_with(e))
+}
+
+/// Lo que pasa cuando el archivo ya está en Importar: ficha de JustSet, o descomprimir/mover y escanear.
+#[allow(clippy::too_many_arguments)]
+async fn finish(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    req: &DownloadRequest,
+    cfg: &ImportConfig,
+    id: String,
+    import_dir: &Path,
+    write_dir: &Path,
+    target: PathBuf,
+    final_name: String,
+    received: u64,
+    total: Option<u64>,
+) -> Result<(), String> {
+    let import_dir = import_dir.to_path_buf();
+    let write_dir = write_dir.to_path_buf();
     if cfg.justset {
         if let Some(meta) = &req.meta {
             let mut meta_dir = write_dir.clone();
@@ -367,7 +442,7 @@ async fn run(app: &AppHandle, req: DownloadRequest, cfg: ImportConfig, cancel: A
                     meta_dir = meta_dir.join(sanitize(piece));
                 }
             }
-            write_series_files(&client, &meta_dir, meta).await;
+            write_series_files(client, &meta_dir, meta).await;
         }
         emit(app, Progress {
             id,

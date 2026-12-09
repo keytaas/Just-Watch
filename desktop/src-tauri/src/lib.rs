@@ -1,6 +1,7 @@
 mod anilist;
 mod downloads;
 mod exthttp;
+mod hls;
 mod proxy;
 mod ytmusic;
 
