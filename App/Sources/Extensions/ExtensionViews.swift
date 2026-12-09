@@ -319,18 +319,34 @@ struct ExtDetailScreen: View {
         }
     }
 
-    /// Descarga el primer vídeo directo del episodio (o, si no hay, el HLS) a la carpeta de su PC.
+    /// Descarga el episodio a la carpeta de su PC: prueba los servidores en el orden de la fuente
+    /// y usa el primero que da vídeo de verdad (algunos responden texto, como «[]», en vez del archivo).
     private func downloadEpisode(_ ch: ExtChapter) {
         busy = ch.url
         Task {
             defer { busy = nil }
             do {
                 let list = try await ExtensionHub.shared.videos(ext, url: ch.url)
-                // Mejor un archivo directo; si solo hay HLS, se bajan sus trozos y se unen.
-                guard let v = list.first(where: { !$0.url.contains("m3u8") }) ?? list.first, let url = URL(string: v.url) else {
+                guard !list.isEmpty else {
                     notice = "Ese episodio no tiene vídeos para descargar."
                     return
                 }
+                var chosen: (ExtVideo, URL)?
+                var failures: [String] = []
+                for v in list {
+                    guard let u = URL(string: v.url), u.scheme?.hasPrefix("http") == true else { continue }
+                    if let why = await HLSDownloader.probe(u, headers: v.headers) {
+                        failures.append("\(v.quality): \(why)")
+                        continue
+                    }
+                    chosen = (v, u)
+                    break
+                }
+                guard let pick = chosen else {
+                    notice = "Ningún servidor dio el vídeo. " + failures.prefix(3).joined(separator: " · ")
+                    return
+                }
+                let (v, url) = pick
                 let title = detail?.name.isEmpty == false ? detail!.name : item.name
                 // Formato de JustSet: JustWatch/Anime/<Fuente>/<Serie>/Episodio N.mp4 o JustWatch/JAV/<T>/<T>.mp4,
                 // con cover.jpg y metadata.json.
