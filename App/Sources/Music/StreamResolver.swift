@@ -17,9 +17,21 @@ struct ResolvedStream {
 actor StreamResolver {
     static let shared = StreamResolver()
     private var cache: [String: ResolvedStream] = [:]
+    /// Resoluciones en curso: si la precarga ya está buscando esta canción, se espera a esa en vez de empezar otra.
+    private var inFlight: [String: Task<ResolvedStream, Error>] = [:]
 
     func resolve(videoID: String) async throws -> ResolvedStream {
         if let hit = cache[videoID], Date().timeIntervalSince(hit.resolvedAt) < 4 * 3600 { return hit }
+        if let running = inFlight[videoID] { return try await running.value }
+        let task = Task { try await Self.fetch(videoID: videoID) }
+        inFlight[videoID] = task
+        defer { inFlight[videoID] = nil }
+        let resolved = try await task.value
+        cache[videoID] = resolved
+        return resolved
+    }
+
+    private static func fetch(videoID: String) async throws -> ResolvedStream {
         let preference = AudioQualityPreference(rawValue: UserDefaults.standard.string(forKey: "audioQuality") ?? "") ?? .best
         let streams = try await YouTube(videoID: videoID, methods: [.local, .remote]).streams
 
@@ -40,9 +52,7 @@ actor StreamResolver {
             throw URLError(.cannotDecodeContentData)
         }
         try await stream.waitUntilAvailable()
-        let resolved = ResolvedStream(url: stream.url, label: Self.label(for: stream), resolvedAt: Date())
-        cache[videoID] = resolved
-        return resolved
+        return ResolvedStream(url: stream.url, label: Self.label(for: stream), resolvedAt: Date())
     }
 
     func invalidate(_ videoID: String) { cache[videoID] = nil }

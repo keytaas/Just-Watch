@@ -1,10 +1,10 @@
 import { motion } from "framer-motion";
-import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, RefreshCw, ThumbsUp } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, Play, RefreshCw, Search as SearchIcon, ThumbsUp } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Empty, PageWrap, Spinner, Tabs } from "../components/common";
-import { openExternal } from "../lib/native";
+import { playSongs, useMusic } from "../lib/musicplayer";
 import { errText, toast } from "../lib/ui";
-import { account, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
+import { account, home, queueOf, search, suggestions, type HomeItem, type HomeShelf, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
 
 const likedIds = new Set<string>();
 
@@ -75,6 +75,8 @@ function DownloadListPicker() {
 }
 
 function SongList({ songs }: { songs: Song[] }) {
+  const m = useMusic();
+  const playing = m.queue[m.index]?.videoId;
   let lastGroup: string | undefined;
   return (
     <div>
@@ -84,7 +86,7 @@ function SongList({ songs }: { songs: Song[] }) {
         return (
           <div key={s.videoId + i}>
             {head && <div className="nav-label" style={{ paddingLeft: 10 }}>{head}</div>}
-            <motion.div className="song wide" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => openExternal(`https://music.youtube.com/watch?v=${s.videoId}`)}>
+            <motion.div className={`song wide ${s.videoId === playing ? "active" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => playSongs(songs, i)}>
               <span className="n">{i + 1}</span>
               <img src={s.thumb} alt="" referrerPolicy="no-referrer" />
               <div style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.artist}{s.album ? ` · ${s.album}` : ""}</small></div>
@@ -95,6 +97,86 @@ function SongList({ songs }: { songs: Song[] }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** «Mi feed»: la portada personalizada de YouTube Music. */
+function Feed() {
+  const [shelves, setShelves] = useState<HomeShelf[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { home().then(setShelves).catch((e) => { setErr(errText(e)); setShelves([]); }); }, []);
+  const playItem = async (it: HomeItem) => {
+    if (it.kind === "song") return playSongs([it.song]);
+    try {
+      const songs = await queueOf(it.playlistId);
+      if (!songs.length) throw new Error("Esta lista está vacía");
+      playSongs(songs);
+    } catch (e) { toast(errText(e), "err"); }
+  };
+  if (!shelves) return <Spinner />;
+  if (err) return <p className="err">{err}</p>;
+  if (!shelves.length) return <Empty icon="(・・;)" title="YouTube Music no devolvió recomendaciones" />;
+  return (
+    <div>
+      {shelves.map((sh, k) => (
+        <motion.section key={sh.title + k} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(k, 8) * 0.05 }}>
+          <div className="row-head"><h2>{sh.title}</h2></div>
+          <div className="feed-row">
+            {sh.items.map((it, i) => {
+              const title = it.kind === "song" ? it.song.title : it.title;
+              const sub = it.kind === "song" ? it.song.artist : it.subtitle;
+              const th = it.kind === "song" ? it.song.thumb : it.thumb;
+              return (
+                <motion.div key={i} className="feed-card" whileHover={{ y: -4 }} onClick={() => playItem(it)}>
+                  <div className="cover">{th ? <img src={th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
+                  <b>{title}</b>
+                  <small>{sub}</small>
+                </motion.div>
+              );
+            })}
+          </div>
+        </motion.section>
+      ))}
+    </div>
+  );
+}
+
+/** Buscar canciones en YouTube Music. */
+function MusicSearch() {
+  const [q, setQ] = useState(() => sessionStorage.getItem("jw.music.q") ?? "");
+  const [sugg, setSugg] = useState<string[]>([]);
+  const [res, setRes] = useState<Song[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const run = async (text: string) => {
+    if (!text.trim()) return;
+    setSugg([]);
+    setBusy(true);
+    sessionStorage.setItem("jw.music.q", text);
+    try { setRes(await search(text)); } catch (e) { toast(errText(e), "err"); setRes([]); }
+    setBusy(false);
+  };
+  useEffect(() => { if (q) run(q); }, []);
+  const type = (v: string) => {
+    setQ(v);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { if (v.trim()) suggestions(v).then(setSugg).catch(() => {}); else setSugg([]); }, 250);
+  };
+  return (
+    <div>
+      <form className="music-search" onSubmit={(e) => { e.preventDefault(); run(q); }}>
+        <div className="row" style={{ gap: 8 }}>
+          <input className="input grow" autoFocus value={q} onChange={(e) => type(e.target.value)} placeholder="Canciones, artistas, álbumes…" onBlur={() => setTimeout(() => setSugg([]), 150)} />
+          <button className="btn primary" type="submit"><SearchIcon size={15} /> Buscar</button>
+        </div>
+        {sugg.length > 0 && (
+          <div className="sugg panel">
+            {sugg.map((t) => <button type="button" key={t} onMouseDown={() => { setQ(t); run(t); }}>{t}</button>)}
+          </div>
+        )}
+      </form>
+      {busy ? <Spinner /> : res === null ? <Empty icon="♪" title="Busque cualquier canción" /> : res.length === 0 ? <Empty icon="(・・;)" title="Sin resultados" /> : <SongList songs={res} />}
     </div>
   );
 }
@@ -120,7 +202,7 @@ function Login() {
 
 export function MusicPage() {
   const { loggedIn } = ytm.use();
-  const [tab, setTab] = useState<"history" | "liked" | "lists" | "stats">("history");
+  const [tab, setTab] = useState<"feed" | "search" | "history" | "liked" | "lists" | "stats">("feed");
   const [lists, setLists] = useState<YtPlaylist[] | null>(null);
   const [open, setOpen] = useState<{ pl: YtPlaylist; songs: Song[] | null } | null>(null);
   const [hist, setHist] = useState<Song[] | null>(null);
@@ -161,7 +243,7 @@ export function MusicPage() {
         <button className="btn danger" onClick={ytmLogout}><LogOut size={15} /> Cerrar sesión</button>
       </div>
       {err && <p className="err">{err}</p>}
-      <Tabs id="music" value={tab} onChange={setTab} options={[{ id: "history", label: "Historial" }, { id: "liked", label: "Me gusta" }, { id: "lists", label: "Listas" }, { id: "stats", label: "Estadísticas" }]} />
+      <Tabs id="music" value={tab} onChange={setTab} options={[{ id: "feed", label: "Mi feed" }, { id: "search", label: "Buscar" }, { id: "history", label: "Historial" }, { id: "liked", label: "Me gusta" }, { id: "lists", label: "Listas" }, { id: "stats", label: "Estadísticas" }]} />
       {tab === "lists" && (open ? (
         <>
           <div className="row" style={{ marginBottom: 12 }}>
@@ -181,6 +263,8 @@ export function MusicPage() {
           ))}
         </div>
       ))}
+      {tab === "feed" && <Feed />}
+      {tab === "search" && <MusicSearch />}
       {tab === "history" && (hist ? <SongList songs={hist} /> : <Spinner />)}
       {tab === "liked" && (likes ? <SongList songs={likes} /> : <Spinner />)}
       {tab === "stats" && (!hist ? <Spinner /> : (

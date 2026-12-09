@@ -276,6 +276,7 @@ final class MusicPlayer {
             start(AVPlayerItem(url: url), for: item, generation: generation)
         case .youtube(let videoID):
             isLoading = true
+            prefetchNext(count: 2)
             if !isRetry { Task.detached(priority: .utility) { await InnerTube.shared.recordPlay(videoID) } }
             Task {
                 do {
@@ -316,6 +317,8 @@ final class MusicPlayer {
                 }
             }
         }
+        // Empezar en cuanto haya un poco de audio en vez de esperar a llenar el búfer (arranque mucho más rápido).
+        player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: playerItem)
         resume()
     }
@@ -340,9 +343,12 @@ final class MusicPlayer {
         }
     }
 
-    private func prefetchNext() {
-        guard let i = currentIndex, i + 1 < queue.count, let videoID = queue[i + 1].videoID else { return }
-        Task.detached(priority: .utility) { _ = try? await StreamResolver.shared.resolve(videoID: videoID) }
+    private func prefetchNext(count: Int = 2) {
+        guard let i = currentIndex else { return }
+        for j in (i + 1)..<min(i + 1 + count, queue.count) {
+            guard let videoID = queue[j].videoID else { continue }
+            Task.detached(priority: .utility) { _ = try? await StreamResolver.shared.resolve(videoID: videoID) }
+        }
     }
 
     private static func fileLabel(_ url: URL) -> String {

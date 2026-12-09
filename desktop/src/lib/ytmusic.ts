@@ -183,3 +183,91 @@ export function stats(songs: Song[]): Stats {
     total: songs.length,
   };
 }
+
+// ------------------------------------------------------------------ feed y colas
+
+export type HomeItem =
+  | { kind: "song"; song: Song }
+  | { kind: "list"; title: string; subtitle: string; thumb?: string; playlistId: string; browseId?: string };
+export interface HomeShelf { title: string; items: HomeItem[] }
+
+function twoRow(r: any): HomeItem | null {
+  const title = text(r.title);
+  if (!title) return null;
+  const subtitle = text(r.subtitle);
+  const th = thumb(r.thumbnailRenderer ?? r);
+  const vid = r.navigationEndpoint?.watchEndpoint?.videoId;
+  if (vid) {
+    const by = (r.subtitle?.runs ?? []).map((x: any) => x.text).filter((t: string) => t.trim() && t.trim() !== "•");
+    return { kind: "song", song: { videoId: vid, title, artist: by[0] === "Canción" || by[0] === "Song" ? by[1] ?? "" : by[0] ?? "", thumb: th } };
+  }
+  const play = r.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint;
+  const playlistId = play?.watchPlaylistEndpoint?.playlistId ?? play?.watchEndpoint?.playlistId;
+  if (!playlistId) return null;
+  return { kind: "list", title, subtitle, thumb: th, playlistId, browseId: r.navigationEndpoint?.browseEndpoint?.browseId };
+}
+
+/** «Mi feed»: las estanterías de la portada de YouTube Music (con su cuenta, personalizadas). */
+export async function home(): Promise<HomeShelf[]> {
+  const j = await call("browse", { browseId: "FEmusic_home" });
+  const out: HomeShelf[] = [];
+  const visit = (o: any) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(visit);
+    const shelf = o.musicCarouselShelfRenderer;
+    if (shelf) {
+      const title = text(shelf.header?.musicCarouselShelfBasicHeaderRenderer?.title);
+      const items: HomeItem[] = [];
+      for (const c of shelf.contents ?? []) {
+        if (c.musicResponsiveListItemRenderer) {
+          const s = song(c.musicResponsiveListItemRenderer);
+          if (s) items.push({ kind: "song", song: s });
+        } else if (c.musicTwoRowItemRenderer) {
+          const it = twoRow(c.musicTwoRowItemRenderer);
+          if (it) items.push(it);
+        }
+      }
+      if (title && items.length) out.push({ title, items });
+      return;
+    }
+    Object.values(o).forEach(visit);
+  };
+  visit(j);
+  return out;
+}
+
+function panelSongs(j: any): Song[] {
+  const out: Song[] = [];
+  const visit = (o: any) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(visit);
+    const r = o.playlistPanelVideoRenderer;
+    if (r?.videoId) {
+      const by = (r.longBylineText?.runs ?? []).map((x: any) => x.text).filter((t: string) => t.trim() && t.trim() !== "•");
+      if (!out.some((s) => s.videoId === r.videoId)) out.push({ videoId: r.videoId, title: text(r.title), artist: by[0] ?? "", album: by[1], thumb: thumb(r), duration: text(r.lengthText) || undefined });
+      return;
+    }
+    Object.values(o).forEach(visit);
+  };
+  visit(j);
+  return out;
+}
+
+/** Radio a partir de una canción (lo que suena después en YouTube Music). */
+export const radio = async (videoId: string) =>
+  panelSongs(await call("next", { videoId, playlistId: "RDAMVM" + videoId, params: "wAEB", isAudioOnly: true, enablePersistentPlaylistPanel: true }));
+/** Todas las canciones de un álbum, lista o mix. */
+export const queueOf = async (playlistId: string) =>
+  panelSongs(await call("next", { playlistId: playlistId.replace(/^VL/, ""), isAudioOnly: true, enablePersistentPlaylistPanel: true }));
+export async function suggestions(q: string): Promise<string[]> {
+  const j = await call("music/get_search_suggestions", { input: q });
+  const out: string[] = [];
+  const visit = (o: any) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(visit);
+    if (o.searchSuggestionRenderer) out.push(text(o.searchSuggestionRenderer.suggestion));
+    else Object.values(o).forEach(visit);
+  };
+  visit(j);
+  return out.slice(0, 8);
+}
