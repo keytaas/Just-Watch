@@ -1,4 +1,4 @@
-# JustWatch (iOS)
+# Just-Play
 
 App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en apartados: **Anime, H, Manga, Películas, Series, TV en vivo**.
 

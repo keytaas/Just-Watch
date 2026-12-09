@@ -49,7 +49,7 @@ function Sidebar() {
   const exts = Object.values(extStore.use().installed).filter((e) => !e.builtin);
   return (
     <aside className="sidebar">
-      <div className="brand"><div className="brand-logo"><Clapperboard size={18} color="white" /></div>JustWatch</div>
+      <div className="brand"><div className="brand-logo"><Clapperboard size={18} color="white" /></div>Just-Play</div>
       <NavItem page={{ id: "home" }} icon={<Home size={18} />} label="Inicio" />
       <NavItem page={{ id: "explore" }} icon={<Grid2x2 size={18} />} label="Explorar" />
       <NavItem page={{ id: "music" }} icon={<Music2 size={18} />} label="Música" />

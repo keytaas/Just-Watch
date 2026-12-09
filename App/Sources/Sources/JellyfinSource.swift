@@ -31,7 +31,7 @@ final class JellyfinSource: MediaSource {
     }
 
     private var authHeader: String {
-        var h = #"MediaBrowser Client="JustWatch", Device="\#(UIDevice.current.name)", DeviceId="\#(Self.deviceID)", Version="1.0""#
+        var h = #"MediaBrowser Client="Just-Play", Device="\#(UIDevice.current.name)", DeviceId="\#(Self.deviceID)", Version="1.0""#
         if let token { h += #", Token="\#(token)""# }
         return h
     }
