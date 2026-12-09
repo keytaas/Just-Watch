@@ -298,6 +298,7 @@
   window.addEventListener("message", async (ev) => {
     if (ev.source !== parentWin) return;
     const m = ev.data || {};
+    if (m.type === "ping") { send({ type: "ready" }); return; }
     if (m.type === "httpres") {
       const p = pending.get(m.reqId);
       if (!p) return;

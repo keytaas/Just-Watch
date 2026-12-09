@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { fetch } from "@tauri-apps/plugin-http";
 import { createStore, settings } from "../lib/store";
 import { builtins, disconnectRepo, privRepo, syncRepo } from "./builtin";
+import sandboxHtml from "./ext-sandbox.html?raw";
 
 /** Entrada de un índice de extensiones de Mangayomi (anime_index.json / index.json). */
 export interface ExtInfo {
@@ -109,16 +110,28 @@ const loaded = new Map<string, Promise<{ prefs: any[]; filters: any[] }>>();
 
 function ensureFrame() {
   if (ready) return ready;
-  ready = new Promise<void>((resolve) => {
+  ready = new Promise<void>((resolve, reject) => {
     frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.style.display = "none";
-    frame.src = "/ext-sandbox.html";
+    // El entorno va incrustado (srcdoc) en vez de cargarse como archivo: en Windows el iframe aislado
+    // no siempre podía abrir la página de la app y las fuentes se quedaban cargando para siempre.
+    frame.srcdoc = sandboxHtml;
+    let done = false;
+    const ping = window.setInterval(() => frame?.contentWindow?.postMessage({ type: "ping" }, "*"), 400);
+    const fail = window.setTimeout(() => {
+      if (done) return;
+      clearInterval(ping);
+      ready = null;
+      frame?.remove();
+      reject(new Error("No se pudo arrancar el entorno de las extensiones."));
+    }, 12000);
     window.addEventListener("message", async (ev) => {
       if (!frame || ev.source !== frame.contentWindow) return;
       const m = ev.data || {};
-      if (m.type === "ready") resolve();
-      else if (m.type === "result") {
+      if (m.type === "ready") {
+        if (!done) { done = true; clearInterval(ping); clearTimeout(fail); resolve(); }
+      } else if (m.type === "result") {
         const c = calls.get(m.callId);
         if (!c) return;
         calls.delete(m.callId);
