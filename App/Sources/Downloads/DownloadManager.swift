@@ -12,8 +12,13 @@ final class DownloadManager: NSObject {
         enum Stage: Equatable { case downloading, copying, done, failed(String), cancelled }
         let id = UUID()
         let title: String
-        let fileName: String
+        var fileName: String
         let subfolder: String?
+        /// Origen, por si la respuesta resulta ser una lista HLS y hay que bajar sus trozos.
+        var url: URL? = nil
+        var headers: [String: String] = [:]
+        /// Descarga HLS: received/total cuentan trozos, no bytes.
+        var hls = false
         /// Nombre exacto (p. ej. "Episodio 3.mp4" para JustSet): reemplaza en vez de numerar copias.
         var exactName = false
         var meta: SeriesMeta? = nil
@@ -200,23 +205,24 @@ final class DownloadManager: NSObject {
     /// Empieza una descarga. `subfolder` p. ej. "Anime/Frieren" o "Películas/Dune".
     func download(url: URL, title: String, subfolder: String? = nil, headers: [String: String] = [:]) throws {
         _ = try resolveFolder()
-        if url.pathExtension.lowercased() == "m3u8" || url.absoluteString.contains(".m3u8") {
-            throw err("Este vídeo viene por trozos (HLS) y no se puede descargar como archivo. Elija otro servidor.")
-        }
         if url.scheme == "stremio" { throw err("Elija primero un stream para poder descargarlo.") }
         try start(url: url, title: title, fileName: Self.fileName(title: title, url: url), subfolder: subfolder, metaFolder: nil, exactName: false, meta: nil, headers: headers)
     }
 
     private func start(url: URL, title: String, fileName: String, subfolder: String?, metaFolder: String?, exactName: Bool, meta: SeriesMeta?, headers: [String: String]) throws {
         _ = try resolveFolder()
-        if url.pathExtension.lowercased() == "m3u8" || url.absoluteString.contains(".m3u8") {
-            throw err("Este vídeo viene por trozos (HLS) y no se puede descargar como archivo. Elija otro servidor.")
-        }
         if url.scheme == "stremio" { throw err("Elija primero un stream para poder descargarlo.") }
         var req = URLRequest(url: url)
         headers.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
-        let job = Job(title: title, fileName: fileName, subfolder: subfolder.map(Self.safeName2), exactName: exactName, meta: meta, metaFolder: metaFolder.map(Self.safeName2))
+        var job = Job(title: title, fileName: fileName, subfolder: subfolder.map(Self.safeName2), exactName: exactName, meta: meta, metaFolder: metaFolder.map(Self.safeName2))
+        job.url = url
+        job.headers = headers
         jobs.insert(job, at: 0)
+        // HLS (.m3u8): se bajan los trozos y se unen en un archivo.
+        if HLSDownloader.looksLikeHLS(url) {
+            startHLS(job.id, url: url, headers: headers, playlist: nil)
+            return
+        }
         let task = session.downloadTask(with: req)
         tasks[task.taskIdentifier] = job.id
         urlTasks[job.id] = task
@@ -225,6 +231,30 @@ final class DownloadManager: NSObject {
 
     private static func safeName2(_ path: String) -> String {
         path.split(separator: "/").map { safeName(String($0)) }.joined(separator: "/")
+    }
+
+    private func startHLS(_ id: UUID, url: URL, headers: [String: String], playlist: Data?) {
+        update(id) { $0.stage = .downloading; $0.received = 0; $0.total = 0; $0.hls = true }
+        Task {
+            do {
+                let out = try await HLSDownloader.download(url: url, headers: headers, firstPlaylist: playlist,
+                    progress: { done, total in await MainActor.run { self.update(id) { $0.received = Int64(done); $0.total = Int64(total) } } },
+                    cancelled: { await MainActor.run { self.jobs.first(where: { $0.id == id })?.stage == .cancelled } })
+                guard let out else { return }
+                guard var job = self.jobs.first(where: { $0.id == id }), job.stage != .cancelled else {
+                    try? FileManager.default.removeItem(at: out.file); return
+                }
+                // Sin remuxar, los trozos MPEG-TS unidos son un .ts (Jellyfin lo reproduce tal cual).
+                if out.isTS, (job.fileName as NSString).pathExtension.lowercased() != "ts" {
+                    job.fileName = (job.fileName as NSString).deletingPathExtension + ".ts"
+                    let name = job.fileName
+                    self.update(id) { $0.fileName = name }
+                }
+                self.deliver(job, tempFile: out.file)
+            } catch {
+                self.update(id) { $0.stage = .failed(error.localizedDescription) }
+            }
+        }
     }
 
     func cancel(_ id: UUID) {
@@ -251,6 +281,21 @@ final class DownloadManager: NSObject {
         urlTasks[id] = nil
         guard let job = jobs.first(where: { $0.id == id }), job.stage != .cancelled else { return }
         guard let tempFile else { update(id) { $0.stage = .failed(error ?? "Falló la descarga.") }; return }
+        let head = (try? FileHandle(forReadingFrom: tempFile)).flatMap { h in defer { try? h.close() }; return try? h.read(upToCount: 64 * 1024) } ?? Data()
+        // La URL no decía .m3u8 pero llegó una lista HLS: se bajan sus trozos.
+        if HLSDownloader.isPlaylist(head), let url = job.url {
+            try? FileManager.default.removeItem(at: tempFile)
+            let full = head.count < 64 * 1024 ? head : nil
+            startHLS(id, url: url, headers: job.headers, playlist: full)
+            return
+        }
+        // Un vídeo que resulta ser texto (página de error, aviso) no se guarda.
+        let ext = (job.fileName as NSString).pathExtension.lowercased()
+        if ["mp4", "mkv", "ts", "m4v", "mov", "avi", "webm"].contains(ext), let e = HLSDownloader.validateVideo(at: tempFile) {
+            try? FileManager.default.removeItem(at: tempFile)
+            update(id) { $0.stage = .failed(e) }
+            return
+        }
         deliver(job, tempFile: tempFile)
     }
 
@@ -422,7 +467,7 @@ struct DownloadsScreen: View {
                         switch job.stage {
                         case .downloading:
                             ProgressView(value: job.progress).tint(Theme.accent)
-                            Text(job.fileName.hasSuffix(".cbz") ? "Página \(job.received) de \(job.total)" : job.total > 0 ? "\(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) de \(ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file))" : "Descargando…")
+                            Text(job.fileName.hasSuffix(".cbz") ? "Página \(job.received) de \(job.total)" : job.hls ? (job.total > 0 ? "Trozo \(job.received) de \(job.total)" : "Leyendo la lista HLS…") : job.total > 0 ? "\(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) de \(ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file))" : "Descargando…")
                                 .font(.caption).foregroundStyle(.secondary)
                         case .copying: Text("Copiando a su PC…").font(.caption).foregroundStyle(.secondary)
                         case .done: Text("En el PC\(job.subfolder.map { " · \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary)
