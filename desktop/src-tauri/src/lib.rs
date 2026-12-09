@@ -7,11 +7,20 @@ mod ytmusic;
 
 use tauri::Manager;
 
-struct ProxyPort(u16);
+struct Proxy {
+    port: u16,
+    key: String,
+}
 
 #[tauri::command]
-fn proxy_port(state: tauri::State<'_, ProxyPort>) -> u16 {
-    state.0
+fn proxy_port(state: tauri::State<'_, Proxy>) -> u16 {
+    state.port
+}
+
+/// Clave que debe llevar cada URL del proxy local (ver proxy.rs).
+#[tauri::command]
+fn proxy_key(state: tauri::State<'_, Proxy>) -> String {
+    state.key.clone()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,12 +31,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(downloads::Downloads::default())
         .setup(|app| {
-            let port = tauri::async_runtime::block_on(proxy::start());
-            app.manage(ProxyPort(port));
+            let (port, key) = tauri::async_runtime::block_on(proxy::start());
+            app.manage(Proxy { port, key });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             proxy_port,
+            proxy_key,
             exthttp::ext_http,
             downloads::start_download,
             downloads::cancel_download,

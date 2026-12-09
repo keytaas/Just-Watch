@@ -4,6 +4,9 @@
 //! ni poner un Referer propio (lo necesitan Voe, StreamWish, etc.). Este proxy hace la
 //! petición desde Rust, añade CORS y reescribe las listas .m3u8 para que cada segmento
 //! también pase por aquí.
+//!
+//! Cada URL lleva `k=<clave>`, una clave al azar de cada arranque. Sin ella, cualquier web abierta en el
+//! navegador podía usar el proxy (CORS `*`) para leer páginas del propio PC o de la red de casa.
 
 use axum::{
     body::Body,
@@ -22,17 +25,33 @@ pub const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.
 struct Ctx {
     client: reqwest::Client,
     port: u16,
+    key: String,
 }
 
 #[derive(Deserialize)]
 struct Params {
+    /// Clave del proxy (ver arriba).
+    k: Option<String>,
     u: String,
     r: Option<String>,
     /// Cabeceras extra en JSON ({"User-Agent": "...", "Cookie": "..."}).
     h: Option<String>,
 }
 
-pub async fn start() -> u16 {
+/// 128 bits al azar sin dependencias nuevas: SipHash con las claves aleatorias que el sistema da a `RandomState`.
+fn random_key() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let part = |salt: u64| {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(salt);
+        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.finish()
+    };
+    format!("{:016x}{:016x}", part(1), part(2))
+}
+
+/// Arranca el proxy; devuelve su puerto y la clave que debe llevar cada URL.
+pub async fn start() -> (u16, String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("no se pudo abrir el proxy local");
@@ -42,12 +61,13 @@ pub async fn start() -> u16 {
         .redirect(reqwest::redirect::Policy::limited(10))
         .build()
         .unwrap();
-    let ctx = Arc::new(Ctx { client, port });
+    let key = random_key();
+    let ctx = Arc::new(Ctx { client, port, key: key.clone() });
     let app = Router::new().route("/p", get(handle)).with_state(ctx);
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    port
+    (port, key)
 }
 
 fn cors(builder: axum::http::response::Builder) -> axum::http::response::Builder {
@@ -57,9 +77,9 @@ fn cors(builder: axum::http::response::Builder) -> axum::http::response::Builder
         .header("Access-Control-Expose-Headers", "*")
 }
 
-fn proxied(port: u16, target: &str, referer: Option<&str>, extra: Option<&str>) -> String {
+fn proxied(port: u16, key: &str, target: &str, referer: Option<&str>, extra: Option<&str>) -> String {
     let mut s = format!(
-        "http://127.0.0.1:{port}/p?u={}",
+        "http://127.0.0.1:{port}/p?k={key}&u={}",
         url::form_urlencoded::byte_serialize(target.as_bytes()).collect::<String>()
     );
     if let Some(r) = referer {
@@ -74,7 +94,7 @@ fn proxied(port: u16, target: &str, referer: Option<&str>, extra: Option<&str>) 
 }
 
 /// Reescribe una lista HLS para que todas sus URLs pasen por el proxy.
-fn rewrite_m3u8(text: &str, base: &url::Url, port: u16, referer: Option<&str>, extra: Option<&str>) -> String {
+fn rewrite_m3u8(text: &str, base: &url::Url, port: u16, key: &str, referer: Option<&str>, extra: Option<&str>) -> String {
     let abs = |s: &str| base.join(s).map(|u| u.to_string()).unwrap_or_else(|_| s.to_string());
     let mut out = String::with_capacity(text.len() * 2);
     for line in text.lines() {
@@ -89,7 +109,7 @@ fn rewrite_m3u8(text: &str, base: &url::Url, port: u16, referer: Option<&str>, e
                 let rest = &t[start + 5..];
                 if let Some(end) = rest.find('"') {
                     let uri = &rest[..end];
-                    let new = proxied(port, &abs(uri), referer, extra);
+                    let new = proxied(port, key, &abs(uri), referer, extra);
                     out.push_str(&t[..start + 5]);
                     out.push_str(&new);
                     out.push_str(&rest[end..]);
@@ -99,7 +119,7 @@ fn rewrite_m3u8(text: &str, base: &url::Url, port: u16, referer: Option<&str>, e
             }
             out.push_str(t);
         } else {
-            out.push_str(&proxied(port, &abs(t), referer, extra));
+            out.push_str(&proxied(port, key, &abs(t), referer, extra));
         }
         out.push('\n');
     }
@@ -111,6 +131,9 @@ async fn handle(
     Query(p): Query<Params>,
     headers: HeaderMap,
 ) -> Response<Body> {
+    if p.k.as_deref() != Some(ctx.key.as_str()) {
+        return Response::builder().status(StatusCode::FORBIDDEN).body(Body::from("proxy: falta la clave")).unwrap();
+    }
     let mut req = ctx.client.get(&p.u);
     if let Some(range) = headers.get("range") {
         req = req.header("Range", range.clone());
@@ -150,7 +173,7 @@ async fn handle(
     if is_m3u8 {
         let text = resp.text().await.unwrap_or_default();
         if text.trim_start().starts_with("#EXTM3U") {
-            let body = rewrite_m3u8(&text, &final_url, ctx.port, p.r.as_deref(), p.h.as_deref());
+            let body = rewrite_m3u8(&text, &final_url, ctx.port, &ctx.key, p.r.as_deref(), p.h.as_deref());
             return cors(Response::builder())
                 .status(status.as_u16())
                 .header("Content-Type", "application/vnd.apple.mpegurl")

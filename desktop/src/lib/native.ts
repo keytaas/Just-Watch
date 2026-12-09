@@ -4,15 +4,17 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { createStore, settings, uid } from "./store";
 
 let port: number | null = null;
+// Clave al azar de cada arranque que el proxy local exige en cada URL (sin ella, otras webs podrían usarlo).
+let key = "";
 export async function proxyPort() {
-  if (port == null) port = await invoke<number>("proxy_port");
+  if (port == null) [port, key] = await Promise.all([invoke<number>("proxy_port"), invoke<string>("proxy_key")]);
   return port;
 }
 
 /** URL que pasa por el proxy local (CORS, Referer y cabeceras extra). */
 export async function proxied(url: string, headers?: Record<string, string>) {
   const p = await proxyPort();
-  const q = new URLSearchParams({ u: url });
+  const q = new URLSearchParams({ k: key, u: url });
   if (headers && Object.keys(headers).length) {
     const ref = headers.Referer || headers.referer;
     if (ref) q.set("r", ref);
@@ -21,8 +23,9 @@ export async function proxied(url: string, headers?: Record<string, string>) {
   return `http://127.0.0.1:${p}/p?${q}`;
 }
 
+/** Llamar después de `await proxyPort()`, que es quien trae la clave. */
 export function proxiedSync(port: number, url: string, headers: Record<string, string>) {
-  const q = new URLSearchParams({ u: url, h: JSON.stringify(headers) });
+  const q = new URLSearchParams({ k: key, u: url, h: JSON.stringify(headers) });
   if (headers.Referer) q.set("r", headers.Referer);
   return `http://127.0.0.1:${port}/p?${q}`;
 }
