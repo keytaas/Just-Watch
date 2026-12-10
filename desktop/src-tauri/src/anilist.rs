@@ -2,8 +2,11 @@
 //! En AniList → Settings → Developer, cree un cliente con la redirección
 //! https://anilist.co/api/v2/oauth/pin y pegue su Client ID en Ajustes.
 
-use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::AppHandle;
+#[cfg(desktop)]
+use tauri::{webview::PageLoadEvent, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+#[cfg(desktop)]
 fn token_from(url: &url::Url) -> Option<String> {
     let frag = url.fragment()?;
     url::form_urlencoded::parse(frag.as_bytes())
@@ -11,6 +14,7 @@ fn token_from(url: &url::Url) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
+#[cfg(desktop)]
 fn deliver(app: &AppHandle, token: String) {
     let _ = app.emit("anilist://token", token);
     let app = app.clone();
@@ -21,6 +25,7 @@ fn deliver(app: &AppHandle, token: String) {
     });
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn anilist_login(app: AppHandle, client_id: String) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("anilist-login") {
@@ -53,4 +58,12 @@ pub async fn anilist_login(app: AppHandle, client_id: String) -> Result<(), Stri
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// En el móvil no hay ventanas extra: la sesión llega por la sincronización de Jellyfin.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn anilist_login(app: AppHandle, client_id: String) -> Result<(), String> {
+    let _ = (app, client_id);
+    Err("En el móvil la sesión de AniList llega desde el PC por la sincronización de Jellyfin (Ajustes › Jellyfin).".into())
 }

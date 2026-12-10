@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, CheckSquare, Download, Eye, EyeOff, ListChecks, Play, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { numberIn, scrobble } from "../lib/anilist";
+import { numberIn, scrobble, standardNames, type MediaKind } from "../lib/anilist";
 import { AniListStar } from "./Lists";
 import { categories, classify, detail as loadDetail, playHeaders, streamUrl, type Detail, type Episode, type Item } from "../lib/catalog";
 import { stremioStreams, type StreamChoice } from "../lib/moresources";
@@ -11,11 +11,31 @@ import { fileNameFor, proxied, startDownload, startCbz, startJustSet, type JustS
 import { library, settings } from "../lib/store";
 import { errText, play, toast, ui } from "../lib/ui";
 import { categoryOf, ext, extStore, isAnime, pageRef, type MChapter, type MDetail, type MVideo, type PageRef } from "../mangayomi/runtime";
-import { Poster, Spinner, Tabs } from "./common";
+import { CopyButton, Poster, Spinner, Tabs } from "./common";
 import { AddToList, FavButton } from "./Lists";
 import { extRef, itemRef } from "../lib/lists";
 import { nextChapter, setNext } from "../lib/nextup";
 import { markWatched, useAniListProgress, watched } from "../lib/watched";
+
+/** Título de la ficha: nombre estándar de AniList (romaji) si lo hay, con el inglés y el de la fuente debajo, y «Copiar nombre». */
+function TitleHead({ title, type }: { title: string; type?: MediaKind }) {
+  const [names, setNames] = useState<{ romaji: string; english?: string } | null>(null);
+  useEffect(() => {
+    setNames(null);
+    if (!type) return;
+    let alive = true;
+    standardNames(title, type).then((n) => alive && setNames(n));
+    return () => { alive = false; };
+  }, [title, type]);
+  const main = names?.romaji || title;
+  const alt = [...new Set([names?.english, title].filter((x): x is string => !!x && x.toLowerCase() !== main.toLowerCase()))];
+  return (
+    <>
+      <h1 className="title-head">{main} <CopyButton text={main} /></h1>
+      {alt.length > 0 && <div className="alt-names">{alt.map((a) => <span key={a}>{a} <CopyButton text={a} size={12} /></span>)}</div>}
+    </>
+  );
+}
 
 export function Sheet({ children, backdrop, onClose }: { children: ReactNode; backdrop?: string; onClose: () => void }) {
   useEffect(() => {
@@ -35,7 +55,7 @@ export function Sheet({ children, backdrop, onClose }: { children: ReactNode; ba
       >
         <button className="icon-btn sheet-close" onClick={onClose}><X size={18} /></button>
         <div className="sheet-hero">
-          {backdrop && <img src={backdrop} alt="" referrerPolicy="no-referrer" />}
+          {backdrop && <img loading="lazy" decoding="async" src={backdrop} alt="" referrerPolicy="no-referrer" />}
           <div className="veil" />
         </div>
         {children}
@@ -153,7 +173,7 @@ export function ItemDetail({ item }: { item: Item }) {
       <div className="sheet-body">
         <div><Poster src={item.poster} title={item.name} /></div>
         <div>
-          <h1>{item.name}</h1>
+          <TitleHead title={item.name} type={isAnimeCat ? "ANIME" : undefined} />
           <div className="meta">
             {d?.year && <span>{String(d.year).slice(0, 4)}</span>}
             {d?.genre && <span>{d.genre}</span>}
@@ -376,7 +396,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       <div className="sheet-body">
         <div><Poster src={imageUrl || d?.imageUrl} title={title} /></div>
         <div>
-          <h1>{title}</h1>
+          <TitleHead title={title} type={e && categoryOf(e) !== "jav" ? (anime ? "ANIME" : "MANGA") : undefined} />
           <div className="meta">
             {e && <span>{e.name}</span>}
             {d?.status != null && STATUS[d.status] && <span>{STATUS[d.status]}</span>}

@@ -5,9 +5,6 @@ struct LibraryView: View {
     @State private var showSettings = false
     @State private var showGlobal = false
 
-    private var favorites: [MediaItem] { model.favorites.filter { !model.isHidden($0) } }
-    private var extFavorites: [SavedEntry] { model.extFavorites.filter { !model.isHidden($0) } }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -30,28 +27,20 @@ struct LibraryView: View {
                         }
                     }
                     PlaylistsShelf()
-                    if !extFavorites.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Favoritos de fuentes integradas").font(.title3.bold()).padding(.horizontal)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(alignment: .top, spacing: 14) {
-                                    ForEach(Array(extFavorites.enumerated()), id: \.element.id) { i, e in
-                                        SavedEntryLink(entry: e) { SavedCard(entry: e) }
-                                            .buttonStyle(PressableStyle())
-                                            .staggered(i)
-                                    }
-                                }
-                                .padding(.horizontal)
-                            }
-                        }
-                    }
-                    if favorites.isEmpty && extFavorites.isEmpty {
+                    let liked = model.likedEntries
+                    if liked.isEmpty {
                         EmptyStateView(icon: "heart", title: "Tu lista está vacía",
                                        message: "Toca el corazón en cualquier título para guardarlo aquí.")
                             .padding(.top, 40)
-                    } else if !favorites.isEmpty {
-                        Text("Favoritos").font(.title3.bold()).padding(.horizontal)
-                        ItemGrid(items: favorites)
+                    } else {
+                        Text("Me gusta").font(.title3.bold()).padding(.horizontal)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 108, maximum: 170), spacing: 14)], spacing: 18) {
+                            ForEach(liked) { e in
+                                SavedEntryLink(entry: e) { SavedCard(entry: e, width: nil, tag: model.sourceTag(of: e)) }
+                                    .buttonStyle(PressableStyle())
+                            }
+                        }
+                        .padding(.horizontal)
                     }
                 }
                 .padding(.vertical)

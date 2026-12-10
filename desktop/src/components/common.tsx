@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
-import { Play } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Check, ChevronLeft, ChevronRight, Copy, Play } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export function Poster({ src, title, shape = "tall", progress, badge }: { src?: string; title: string; shape?: "tall" | "wide" | "square"; progress?: number; badge?: string }) {
   const [failed, setFailed] = useState(false);
@@ -95,6 +95,74 @@ export function Spinner({ label }: { label?: string }) {
     <div className="empty">
       <div className="spinner" />
       {label}
+    </div>
+  );
+}
+
+/** Copia texto al portapapeles (con respaldo para WebView sin permiso de clipboard). */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = document.createElement("textarea");
+    t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+  }
+}
+
+export function CopyButton({ text, size = 15, label }: { text: string; size?: number; label?: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button className="icon-btn copy-btn" title="Copiar nombre" onClick={(e) => { e.stopPropagation(); copyText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1200); }); }}>
+      {ok ? <Check size={size} /> : <Copy size={size} />}{label && <span style={{ marginLeft: 6 }}>{ok ? "Copiado" : label}</span>}
+    </button>
+  );
+}
+
+/**
+ * Fila horizontal con flechas, al estilo Netflix: cada página empieza por el último título que se veía
+ * (si se ven del 1 al 7, la siguiente va del 7 al 13).
+ */
+export function Shelf({ children, className = "hscroll", style }: { children: ReactNode; className?: string; style?: React.CSSProperties }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const measure = () => {
+    const el = ref.current;
+    if (!el) return;
+    setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  };
+  useEffect(() => {
+    measure();
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [Array.isArray(children) ? children.length : 1]);
+  const page = (dir: 1 | -1) => {
+    const el = ref.current;
+    if (!el) return;
+    const kids = Array.from(el.children) as HTMLElement[];
+    const left = el.scrollLeft, right = left + el.clientWidth;
+    let target: number;
+    if (dir > 0) {
+      // El último que se ve (aunque sea a medias) pasa a ser el primero.
+      const last = kids.filter((k) => k.offsetLeft < right - 8).pop();
+      target = last ? Math.min(last.offsetLeft - kids[0].offsetLeft, el.scrollWidth - el.clientWidth) : right;
+      if (target <= left + 4) target = left + el.clientWidth * 0.8;
+    } else {
+      // Hacia atrás: el primero que se ve pasa a ser el último.
+      const first = kids.find((k) => k.offsetLeft + k.offsetWidth > left + 8);
+      target = first ? first.offsetLeft + first.offsetWidth - el.clientWidth - kids[0].offsetLeft : left - el.clientWidth;
+      if (target >= left - 4) target = left - el.clientWidth * 0.8;
+    }
+    el.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+  };
+  return (
+    <div className="shelf">
+      {edges.left && <button className="shelf-arrow left" onClick={() => page(-1)} aria-label="Anteriores"><ChevronLeft size={26} /></button>}
+      <div ref={ref} className={className} style={style} onScroll={measure}>{children}</div>
+      {edges.right && <button className="shelf-arrow right" onClick={() => page(1)} aria-label="Siguientes"><ChevronRight size={26} /></button>}
     </div>
   );
 }

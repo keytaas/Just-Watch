@@ -3,6 +3,8 @@ import { ExternalLink, ListMusic, Pause, Play, SkipBack, SkipForward, Volume2, X
 import { useState } from "react";
 import { jump, next, prev, seek, setVolume, stop, toggle, useMusic } from "../lib/musicplayer";
 import { ytmPlay } from "../lib/ytmusic";
+import { CopyButton } from "./common";
+import { DownloadButton, LikeButton } from "./MusicButtons";
 
 const mmss = (s: number) => (isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
 
@@ -15,10 +17,15 @@ export function MusicBar() {
     <AnimatePresence>
       {s && (
         <motion.div className="music-bar" initial={{ y: 90, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 90, opacity: 0 }} transition={{ type: "spring", stiffness: 320, damping: 30 }}>
-          <img src={s.thumb} alt="" referrerPolicy="no-referrer" className={m.playing ? "spin-soft" : ""} />
+          <img loading="lazy" decoding="async" src={s.thumb || `https://i.ytimg.com/vi/${s.videoId}/hqdefault.jpg`} alt="" referrerPolicy="no-referrer" className={m.playing ? "spin-soft" : ""} />
           <div className="mb-info">
             <b>{s.title}</b>
             <small>{m.error ?? s.artist}</small>
+          </div>
+          <div className="mb-actions">
+            <LikeButton id={s.videoId} />
+            <DownloadButton id={s.videoId} />
+            <CopyButton text={s.artist ? `${s.title} - ${s.artist}` : s.title} size={14} />
           </div>
           <div className="mb-center">
             <div className="mb-buttons">
@@ -28,11 +35,15 @@ export function MusicBar() {
               </motion.button>
               <button className="icon-btn" onClick={() => next()} title="Siguiente"><SkipForward size={16} /></button>
             </div>
-            <div className="mb-seek">
-              <small>{mmss(m.time)}</small>
-              <input type="range" min={0} max={Math.max(m.duration, 1)} step={1} value={Math.min(m.time, m.duration || 0)} onChange={(e) => seek(Number(e.target.value))} />
-              <small>{mmss(m.duration)}</small>
-            </div>
+            {m.live ? (
+              <div className="mb-seek mb-live"><span className="live-dot" /> EN VIVO</div>
+            ) : (
+              <div className="mb-seek">
+                <small>{mmss(m.time)}</small>
+                <input type="range" min={0} max={Math.max(m.duration, 1)} step={1} value={Math.min(m.time, m.duration || 0)} onChange={(e) => seek(Number(e.target.value))} />
+                <small>{mmss(m.duration)}</small>
+              </div>
+            )}
           </div>
           <div className="mb-right">
             <Volume2 size={15} className="muted" />
@@ -47,7 +58,7 @@ export function MusicBar() {
                 <h3>A continuación</h3>
                 {m.queue.map((q, i) => (
                   <div key={q.videoId + i} className={`song ${i === m.index ? "active" : ""}`} onClick={() => jump(i)}>
-                    <img src={q.thumb} alt="" referrerPolicy="no-referrer" />
+                    <img loading="lazy" decoding="async" src={q.thumb || `https://i.ytimg.com/vi/${q.videoId}/mqdefault.jpg`} alt="" referrerPolicy="no-referrer" />
                     <div style={{ minWidth: 0 }}><b>{q.title}</b><small>{q.artist}</small></div>
                   </div>
                 ))}

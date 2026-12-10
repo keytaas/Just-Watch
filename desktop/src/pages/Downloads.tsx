@@ -51,7 +51,7 @@ export function DownloadsPage() {
             const indet = ["extracting", "moving", "scanning", "queued"].includes(d.stage) || (d.stage === "downloading" && !d.total);
             return (
               <motion.div key={d.id} className="dl" layout initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 40 }}>
-                <div className="thumb">{d.poster ? <img src={d.poster} referrerPolicy="no-referrer" alt="" /> : "🎞"}</div>
+                <div className="thumb">{d.poster ? <img loading="lazy" decoding="async" src={d.poster} referrerPolicy="no-referrer" alt="" /> : "🎞"}</div>
                 <div style={{ minWidth: 0 }}>
                   <b style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.title}</b>
                   {!["done", "error", "cancelled"].includes(d.stage) && (

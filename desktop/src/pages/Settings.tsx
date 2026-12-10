@@ -2,7 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { motion } from "framer-motion";
 import { Clapperboard, Download, FolderOpen, RefreshCw, Server, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { PageWrap, Switch } from "../components/common";
+import { PageWrap, Switch, Tabs } from "../components/common";
 import { anilistLogin } from "../lib/anilist";
 import { clearCatalogCache, testXtream } from "../lib/catalog";
 import { DAV_PRESETS, davTest, jfTest, stTest } from "../lib/moresources";
@@ -29,7 +29,7 @@ function SyncPanel() {
       <h3><RefreshCw size={18} /> Sincronización con el iPhone</h3>
       {home ? (
         <>
-          <div className="toggle-row"><div>Sincronizar con {home.label}<small>«Continuar viendo» y «Mi lista» (Jellyfin, Xtream y fuentes integradas)</small></div><Switch on={st.enabled} onChange={(v) => { syncState.set({ enabled: v }); if (v) void syncNow(); }} /></div>
+          <div className="toggle-row"><div>Sincronizar con {home.label}<small>«Continuar viendo», «Mi lista» y la sesión de AniList (inicie sesión en un equipo y el otro la recibe)</small></div><Switch on={st.enabled} onChange={(v) => { syncState.set({ enabled: v }); if (v) void syncNow(); }} /></div>
           <div className="row" style={{ marginTop: 10 }}>
             <button className="btn" disabled={busy} onClick={() => void syncNow(true)}>{busy ? "Sincronizando…" : "Sincronizar ahora"}</button>
             <span className={st.error ? "err" : "hint"}>{st.error ? `✗ ${st.error}` : `Última vez: ${when}`}</span>
@@ -95,7 +95,7 @@ function Sources() {
   return (
     <div className="panel">
       <h3><Server size={18} /> Fuentes</h3>
-      <p className="hint">Xtream Codes (incluido el de su PC), M3U, Jellyfin, add-ons de Stremio, WebDAV, Put.io y TorBox. Las categorías se reparten solas entre Anime, H, JAV, Películas, Series y TV.</p>
+      <p className="hint">Xtream Codes (incluido el de su PC), M3U, Jellyfin, add-ons de Stremio, WebDAV, Put.io y TorBox. Las categorías se reparten solas entre Anime, Hentai, JAV, Películas, Series y TV.</p>
       {s.sources.map((x) => (
         <div key={x.id} className="episode" style={{ cursor: "default", marginBottom: 8 }}>
           <div className="num">{badge(x)}</div>
@@ -147,29 +147,21 @@ function FolderField({ label, value, onChange, placeholder }: { label: string; v
 export function SettingsPage() {
   const s = settings.use();
   const [jf, setJf] = useState("");
+  const [tab, setTab] = useState<"sources" | "downloads" | "jellyfin" | "account">(() => (sessionStorage.getItem("jw.settings.tab") as "sources") || "sources");
+  const pick = (t: typeof tab) => { setTab(t); sessionStorage.setItem("jw.settings.tab", t); };
 
   return (
     <PageWrap>
       <div className="eyebrow">● Configuración</div>
       <h1 className="page-title">Ajustes</h1>
-      <p className="page-sub">Todo se guarda en este ordenador; si sincroniza, «Continuar viendo» y «Mi lista» también en su Jellyfin.</p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 16, alignItems: "start" }}>
-        <div>
-          <Sources />
-          <SyncPanel />
+      <p className="page-sub">Todo se guarda en este ordenador; si sincroniza, «Continuar viendo», «Mi lista» y su sesión de AniList también en su Jellyfin.</p>
+      <Tabs id="settings" value={tab} onChange={pick} options={[{ id: "sources", label: "Fuentes" }, { id: "downloads", label: "Descargas" }, { id: "jellyfin", label: "Jellyfin" }, { id: "account", label: "AniList y +18" }]} />
+      <div className="settings-pane">
+        {tab === "sources" && <Sources />}
+        {tab === "downloads" && (
+          <>
           <div className="panel">
-            <h3><ShieldCheck size={18} /> Contenido +18</h3>
-            <div className="toggle-row"><div>Mostrar H y JAV<small>En la barra lateral y en Inicio</small></div><Switch on={s.showH} onChange={(v) => settings.set({ showH: v })} /></div>
-            <div className="toggle-row"><div>Extensiones +18<small>Mostrar extensiones marcadas como NSFW</small></div><Switch on={s.showNsfwExt} onChange={(v) => settings.set({ showNsfwExt: v })} /></div>
-            <div className="field" style={{ marginTop: 10 }}>
-              <label>PIN para H y JAV (vacío = sin PIN)</label>
-              <input className="input" inputMode="numeric" maxLength={8} value={s.hPin} onChange={(e) => settings.set({ hPin: e.target.value.replace(/\D/g, "") })} />
-            </div>
-          </div>
-        </div>
-        <div>
-          <div className="panel">
-            <h3><Download size={18} /> Descargas y Jellyfin</h3>
+            <h3><Download size={18} /> Descargas</h3>
             <p className="hint">Las descargas van a su carpeta de importación (puede ser una carpeta compartida por Samba) y los .zip/.7z/.rar se descomprimen ahí mismo. Si además pone una carpeta de destino, lo descomprimido y los vídeos se llevan allí. Al terminar se pide a Jellyfin que escanee.</p>
             <FolderField label="Carpeta de importación (Samba)" placeholder={"\\\\PC\\importar  o  Z:\\importar"} value={s.importDir} onChange={(v) => settings.set({ importDir: v })} />
             <FolderField label="Carpeta de destino (opcional: déjela vacía si su servidor organiza solo)" placeholder={"\\\\PC\\media  o  D:\\Jellyfin"} value={s.libraryDir} onChange={(v) => settings.set({ libraryDir: v })} />
@@ -178,6 +170,14 @@ export function SettingsPage() {
             <div className="toggle-row"><div>Borrar el comprimido al terminar</div><Switch on={s.deleteArchive} onChange={(v) => settings.set({ deleteArchive: v })} /></div>
             <div className="toggle-row"><div>Mover vídeos sueltos a la biblioteca<small>Si no, se quedan en la carpeta de importación</small></div><Switch on={s.moveVideos} onChange={(v) => settings.set({ moveVideos: v })} /></div>
             <div className="field" style={{ marginTop: 10 }}><label>Ruta de 7-Zip (opcional)</label><input className="input" placeholder="C:\Program Files\7-Zip\7z.exe" value={s.sevenZip} onChange={(e) => settings.set({ sevenZip: e.target.value })} /></div>
+          </div>
+          </>
+        )}
+        {tab === "jellyfin" && (
+          <>
+          <div className="panel">
+            <h3><Server size={18} /> Servidor Jellyfin</h3>
+            <p className="hint">Para escanear la biblioteca al terminar una descarga y, si no tiene Jellyfin como fuente, para sincronizar con el iPhone.</p>
             <div className="row">
               <div className="field grow"><label>URL de Jellyfin</label><input className="input" placeholder="http://192.168.1.10:8096" value={s.jellyfinUrl} onChange={(e) => settings.set({ jellyfinUrl: e.target.value })} /></div>
               <div className="field grow"><label>Clave API</label><input className="input" type="password" value={s.jellyfinKey} onChange={(e) => settings.set({ jellyfinKey: e.target.value })} /></div>
@@ -188,6 +188,11 @@ export function SettingsPage() {
             </div>
             <p className="hint" style={{ marginTop: 10 }}>La clave se crea en Jellyfin → Panel de control → Claves API.</p>
           </div>
+            <SyncPanel />
+          </>
+        )}
+        {tab === "account" && (
+          <>
           <div className="panel">
             <h3><Sparkles size={18} /> AniList</h3>
             <p className="hint">
@@ -209,10 +214,20 @@ export function SettingsPage() {
             </details>
           </div>
           <div className="panel">
+            <h3><ShieldCheck size={18} /> Contenido +18</h3>
+            <div className="toggle-row"><div>Mostrar H y JAV<small>En la barra lateral y en Inicio</small></div><Switch on={s.showH} onChange={(v) => settings.set({ showH: v })} /></div>
+            <div className="toggle-row"><div>Extensiones +18<small>Mostrar extensiones marcadas como NSFW</small></div><Switch on={s.showNsfwExt} onChange={(v) => settings.set({ showNsfwExt: v })} /></div>
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>PIN para H y JAV (vacío = sin PIN)</label>
+              <input className="input" inputMode="numeric" maxLength={8} value={s.hPin} onChange={(e) => settings.set({ hPin: e.target.value.replace(/\D/g, "") })} />
+            </div>
+          </div>
+          <div className="panel">
             <h3><Clapperboard size={18} /> Acerca de</h3>
             <p className="hint">Just-Play para escritorio · versión 0.1.0 · la misma app que en el iPhone.</p>
           </div>
-        </div>
+          </>
+        )}
       </div>
     </PageWrap>
   );

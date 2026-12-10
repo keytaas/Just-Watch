@@ -1,20 +1,19 @@
 import SwiftUI
 
+/// Ajustes por apartados, como en el PC: Fuentes, Descargas, Jellyfin, AniList y +18, Manga y Almacenamiento.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var showPicker = false
-    @State private var confirmDelete: SourceConfig?
 
     var body: some View {
-        @Bindable var model = model
-        @Bindable var saver = DataSaver.shared
         NavigationStack {
             Form {
                 Section {
-                    NavigationLink { DownloadsScreen() } label: {
+                    NavigationLink { SourcesSettings() } label: {
+                        row("Fuentes", "server.rack", "\(model.sources.count) servidores · extensiones")
+                    }
+                    NavigationLink { DownloadSettings() } label: {
                         HStack {
-                            Label("Descargas a su PC", systemImage: "arrow.down.circle.fill")
-                            Spacer()
+                            row("Descargas", "arrow.down.circle.fill", "A su PC y ahorro de datos")
                             if DownloadManager.shared.active > 0 {
                                 Text("\(DownloadManager.shared.active)").font(.caption.bold())
                                     .padding(.horizontal, 8).padding(.vertical, 2)
@@ -22,94 +21,24 @@ struct SettingsView: View {
                             }
                         }
                     }
-                }
-                Section {
-                    Toggle("Ahorrar datos también en Wi-Fi", isOn: $saver.always)
-                    LabeledContent("Ahora", value: saver.isOn ? (saver.always ? "Activo" : "Activo · datos móviles") : "Apagado")
-                } header: {
-                    Text("Ahorro de datos")
-                } footer: {
-                    Text("Se enciende solo con datos móviles o con «Datos reducidos» de iOS. Con él: vídeo a unos 480p, música en calidad baja, manga ligero, portadas más pequeñas y sin precargar la siguiente canción. Las descargas a su PC no cambian.")
-                }
-
-                Section("Fuentes") {
-                    ForEach(model.sources) { source in
-                        HStack(spacing: 12) {
-                            Image(systemName: source.kind.icon)
-                                .frame(width: 36, height: 36)
-                                .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            VStack(alignment: .leading) {
-                                Text(source.name).font(.body.weight(.semibold))
-                                Text("\(source.kind.title) · \(source.displayHost)").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .swipeActions {
-                            Button(role: .destructive) { confirmDelete = source } label: { Label("Eliminar", systemImage: "trash") }
-                        }
+                    NavigationLink { JellyfinSettings() } label: {
+                        row("Jellyfin", "externaldrive.connected.to.line.below.fill", "Servidor, biblioteca y sincronización con el PC")
                     }
-                    Button { showPicker = true } label: { Label("Agregar fuente", systemImage: "plus.circle.fill") }
-                    Button {
-                        Task { await model.refresh(force: true) }
-                    } label: {
-                        HStack {
-                            Label("Recargar catálogo", systemImage: "arrow.clockwise")
-                            Spacer()
-                            if model.isLoading { ProgressView() }
-                        }
+                    NavigationLink { AccountSettings() } label: {
+                        row("AniList y +18", "person.crop.circle.fill", "Cuenta, seguimiento y contenido adulto")
                     }
-                }
-
-                SyncSettingsSection()
-
-                AniListSettingsSection()
-
-                PrivateRepoSection()
-
-                Section {
-                    Toggle("Mostrar sección H", isOn: $model.showAdult.animation())
-                    if model.showAdult {
-                        Toggle("Proteger con Face ID", isOn: $model.lockAdult.animation())
-                        Toggle("Mostrar H en Inicio", isOn: $model.adultOnHome.animation())
+                    NavigationLink { MangaSettings() } label: {
+                        row("Manga", "book.fill", "Idioma, ahorro de datos e historial")
                     }
-                } header: {
-                    Text("Contenido +18")
-                } footer: {
-                    Text("Con la protección activa, la sección H se vuelve a bloquear cada vez que sales de la app.")
-                }
-
-                Section {
-                    Picker("Idioma", selection: $model.mangaLanguage) {
-                        ForEach(MangaLanguage.allCases) { Text($0.title).tag($0) }
+                    NavigationLink { StorageSettings() } label: {
+                        row("Almacenamiento", "internaldrive.fill", "Caché e historial")
                     }
-                    Toggle("Ahorro de datos (imágenes más ligeras)", isOn: $model.mangaDataSaver)
-                    if !model.readChapters.isEmpty || !model.mangaProgress.isEmpty {
-                        Button("Borrar historial de lectura", role: .destructive) {
-                            withAnimation { model.readChapters = []; model.mangaProgress = [] }
-                        }
-                    }
-                } header: {
-                    Text("Manga · MangaDex")
-                } footer: {
-                    Text("El manga +18 sigue los mismos ajustes que la sección H.")
-                }
-
-                Section {
-                    NavigationLink { CategoryMappingView() } label: {
-                        Label("Organizar categorías", systemImage: "square.stack.3d.up.fill")
-                    }
-                } footer: {
-                    Text("Las categorías se reparten solas por su nombre (anime, hentai, manga…). Aquí puedes mover cualquiera a otro apartado.")
                 }
 
                 if !model.errors.isEmpty {
                     Section("Avisos de la última carga") {
                         ForEach(model.errors, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
                     }
-                }
-
-                Section("Almacenamiento") {
-                    Button("Vaciar caché de imágenes") { Task { await model.clearImageCache() } }
-                    Button("Borrar historial de reproducción", role: .destructive) { withAnimation { model.progress = [] } }
                 }
 
                 Section {
@@ -123,14 +52,213 @@ struct SettingsView: View {
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("Ajustes")
-            .sheet(isPresented: $showPicker) { SourcePickerView() }
-            .confirmationDialog("¿Eliminar esta fuente?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { source in
-                Button("Eliminar \(source.name)", role: .destructive) { withAnimation { model.removeSource(source) } }
+            .settingsStyle("Ajustes")
+        }
+    }
+
+    private func row(_ title: String, _ icon: String, _ sub: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.bold())
+                .frame(width: 32, height: 32)
+                .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold))
+                Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
+    }
+}
+
+private extension View {
+    func settingsStyle(_ title: String) -> some View {
+        scrollContentBackground(.hidden)
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle(title)
+    }
+}
+
+private struct SourcesSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var showPicker = false
+    @State private var confirmDelete: SourceConfig?
+
+    var body: some View {
+        Form {
+            Section("Servidores") {
+                ForEach(model.sources) { source in
+                    HStack(spacing: 12) {
+                        Image(systemName: source.kind.icon)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        VStack(alignment: .leading) {
+                            Text(source.name).font(.body.weight(.semibold))
+                            Text("\(source.kind.title) · \(source.displayHost)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { confirmDelete = source } label: { Label("Eliminar", systemImage: "trash") }
+                    }
+                }
+                Button { showPicker = true } label: { Label("Agregar fuente", systemImage: "plus.circle.fill") }
+                Button {
+                    Task { await model.refresh(force: true) }
+                } label: {
+                    HStack {
+                        Label("Recargar catálogo", systemImage: "arrow.clockwise")
+                        Spacer()
+                        if model.isLoading { ProgressView() }
+                    }
+                }
+            }
+
+            PrivateRepoSection()
+
+            Section {
+                NavigationLink { CategoryMappingView() } label: {
+                    Label("Organizar categorías", systemImage: "square.stack.3d.up.fill")
+                }
+            } footer: {
+                Text("Las categorías se reparten solas por su nombre (anime, hentai, manga…). Aquí puedes mover cualquiera a otro apartado.")
+            }
+        }
+        .settingsStyle("Fuentes")
+        .sheet(isPresented: $showPicker) { SourcePickerView() }
+        .confirmationDialog("¿Eliminar esta fuente?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { source in
+            Button("Eliminar \(source.name)", role: .destructive) { withAnimation { model.removeSource(source) } }
+        }
+    }
+}
+
+private struct DownloadSettings: View {
+    var body: some View {
+        @Bindable var saver = DataSaver.shared
+        Form {
+            Section {
+                NavigationLink { DownloadsScreen() } label: {
+                    Label("Descargas a su PC", systemImage: "arrow.down.circle.fill")
+                }
+            } footer: {
+                Text("Carpeta de destino, cola y descargas en curso.")
+            }
+            Section {
+                Toggle("Ahorrar datos también en Wi-Fi", isOn: $saver.always)
+                LabeledContent("Ahora", value: saver.isOn ? (saver.always ? "Activo" : "Activo · datos móviles") : "Apagado")
+            } header: {
+                Text("Ahorro de datos")
+            } footer: {
+                Text("Se enciende solo con datos móviles o con «Datos reducidos» de iOS. Con él: vídeo a unos 480p, música en calidad baja, manga ligero, portadas más pequeñas y sin precargar la siguiente canción. Las descargas a su PC no cambian.")
+            }
+        }
+        .settingsStyle("Descargas")
+    }
+}
+
+private struct JellyfinSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var refreshing = false
+    @State private var refreshed = false
+
+    private var servers: [SourceConfig] { model.sources.filter { $0.kind == .jellyfin } }
+
+    var body: some View {
+        Form {
+            Section {
+                if servers.isEmpty {
+                    Text("Añada su Jellyfin en «Fuentes».").foregroundStyle(.secondary)
+                }
+                ForEach(servers) { s in
+                    LabeledContent(s.name, value: s.displayHost)
+                }
+                if !servers.isEmpty {
+                    Button {
+                        refreshing = true
+                        Task {
+                            await JellyfinRefresher.refreshAll()
+                            refreshing = false
+                            refreshed = true
+                        }
+                    } label: {
+                        HStack {
+                            Label(refreshed ? "Escaneo pedido" : "Escanear bibliotecas", systemImage: refreshed ? "checkmark.circle" : "arrow.clockwise.circle")
+                            Spacer()
+                            if refreshing { ProgressView() }
+                        }
+                    }
+                    .disabled(refreshing)
+                }
+            } header: {
+                Text("Servidor")
+            } footer: {
+                Text("Jellyfin no solo da películas y series: guarda «Continuar viendo», «Mi lista» y su sesión de AniList para compartirlos con el PC.")
+            }
+            SyncSettingsSection()
+        }
+        .settingsStyle("Jellyfin")
+    }
+}
+
+private struct AccountSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            AniListSettingsSection()
+            Section {
+                Toggle("Mostrar contenido +18", isOn: $model.showAdult.animation())
+                if model.showAdult {
+                    Toggle("Proteger con Face ID", isOn: $model.lockAdult.animation())
+                    Toggle("Mostrar Hentai en Inicio", isOn: $model.adultOnHome.animation())
+                }
+            } header: {
+                Text("Contenido +18")
+            } footer: {
+                Text("Con la protección activa, Hentai, Hentai manga y JAV se vuelven a bloquear cada vez que sale de la app.")
+            }
+        }
+        .settingsStyle("AniList y +18")
+    }
+}
+
+private struct MangaSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                Picker("Idioma", selection: $model.mangaLanguage) {
+                    ForEach(MangaLanguage.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Ahorro de datos (imágenes más ligeras)", isOn: $model.mangaDataSaver)
+                if !model.readChapters.isEmpty || !model.mangaProgress.isEmpty {
+                    Button("Borrar historial de lectura", role: .destructive) {
+                        withAnimation { model.readChapters = []; model.mangaProgress = [] }
+                    }
+                }
+            } header: {
+                Text("MangaDex")
+            } footer: {
+                Text("El manga +18 sigue los mismos ajustes que el resto del contenido +18.")
+            }
+        }
+        .settingsStyle("Manga")
+    }
+}
+
+private struct StorageSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                Button("Vaciar caché de imágenes") { Task { await model.clearImageCache() } }
+                Button("Borrar historial de reproducción", role: .destructive) { withAnimation { model.progress = [] } }
+            }
+        }
+        .settingsStyle("Almacenamiento")
     }
 }
 

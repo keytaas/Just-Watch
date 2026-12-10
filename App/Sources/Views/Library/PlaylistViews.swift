@@ -114,12 +114,22 @@ struct SavedEntryLink<Label: View>: View {
 struct SavedCard: View {
     let entry: SavedEntry
     var width: CGFloat? = 120
+    /// Fuente de donde viene (pequeña etiqueta arriba).
+    var tag: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SavedThumb(entry: entry)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .frame(width: width)
+                .overlay(alignment: .topLeading) {
+                    if let tag, !tag.isEmpty {
+                        Text(tag).font(.system(size: 9, weight: .bold)).lineLimit(1)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(.black.opacity(0.65), in: Capsule())
+                            .padding(6)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 5)
             Text(entry.title)
@@ -300,7 +310,7 @@ struct UserPlaylistScreen: View {
             switch e.extCategory {
             case "jav": return "JAV"
             case "manga": return "Manga +18"
-            case "hentai": return "H"
+            case "hentai": return "Hentai"
             default: return "Anime"
             }
         }

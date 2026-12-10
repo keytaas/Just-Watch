@@ -7,21 +7,29 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 30) {
-                    HeroCarousel()
+                    AniHero()
                     SectionChipsRow()
                     if !model.continueWatching.isEmpty { ContinueWatchingRow() }
+                    MyListRow()
+                    AniRow(title: "Estrenos de la temporada", kind: .trending)
+                    AniRow(title: "Populares", kind: .popular, accent: [.orange, .pink])
                     if model.isLoading && model.allCategories.isEmpty {
-                        ForEach(0..<3, id: \.self) { _ in SkeletonRow() }
-                    } else if model.hasLoaded && model.allCategories.isEmpty {
-                        EmptyStateView(icon: "antenna.radiowaves.left.and.right.slash",
-                                       title: "Sin contenido",
-                                       message: model.errors.first ?? "Tus fuentes no devolvieron categorías. Revisa los datos en Ajustes.")
+                        ForEach(0..<2, id: \.self) { _ in SkeletonRow() }
+                    } else if model.hasLoaded && model.allCategories.isEmpty && !model.errors.isEmpty {
+                        Label(model.errors.first ?? "", systemImage: "antenna.radiowaves.left.and.right.slash")
+                            .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
                     }
                     ForEach(model.homeRows) { row in
                         CategoryRow(category: row.category, section: row.section)
                     }
-                    if !model.continueReading.isEmpty || model.hasLoaded {
-                        MangaListRow(list: .popular, title: "Manga popular")
+                    HomeGroupTitle(title: "Manga", icon: "book.fill")
+                    AniRow(title: "Manga en tendencia", kind: .manga, accent: [.teal, .blue])
+                    MangaListRow(list: .popular, title: "Manga popular en MangaDex")
+                    if model.adultAccessible {
+                        HomeGroupTitle(title: "Hentai", icon: "flame.fill")
+                        AniRow(title: "Hentai en tendencia", kind: .trending, adult: true, accent: [.pink, .purple])
+                        HomeGroupTitle(title: "Hentai manga", icon: "book.closed.fill")
+                        AniRow(title: "Hentai manga en tendencia", kind: .manga, adult: true, accent: [.pink, .red])
                     }
                     if !model.errors.isEmpty && !model.allCategories.isEmpty {
                         Label("Algunas categorías no cargaron. Desliza hacia abajo para reintentar.", systemImage: "exclamationmark.triangle")

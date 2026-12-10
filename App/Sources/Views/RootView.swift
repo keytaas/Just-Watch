@@ -39,10 +39,11 @@ struct RootView: View {
 }
 
 struct MainTabView: View {
-    @State private var tab = 0
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        TabView(selection: $tab) {
+        @Bindable var model = model
+        TabView(selection: $model.tab) {
             HomeView()
                 .tabItem { Label("Inicio", systemImage: "house.fill") }.tag(0)
             ExploreHub()
@@ -54,7 +55,7 @@ struct MainTabView: View {
             LibraryView()
                 .tabItem { Label("Mi biblioteca", systemImage: "books.vertical.fill") }.tag(3)
         }
-        .sensoryFeedback(.selection, trigger: tab)
+        .sensoryFeedback(.selection, trigger: model.tab)
         .modifier(MusicHost())
     }
 }

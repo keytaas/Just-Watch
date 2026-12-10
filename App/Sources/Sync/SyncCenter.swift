@@ -80,10 +80,17 @@ struct SyncFavorite: SyncRecord {
     var c: String?
 }
 
+/// Sesión de AniList compartida entre equipos (token vacío = cerró sesión).
+struct SyncToken: Codable, Equatable {
+    var t: String
+    var at: Double
+}
+
 struct SyncDoc: Codable {
     var v = 1
     var p: [String: SyncProgress] = [:]
     var f: [String: SyncFavorite] = [:]
+    var al: SyncToken?
 
     init() {}
 
@@ -93,6 +100,7 @@ struct SyncDoc: Codable {
         v = try c.decodeIfPresent(Int.self, forKey: .v) ?? 0
         p = (try? c.decodeIfPresent([String: Lossy<SyncProgress>].self, forKey: .p))?.compactMapValues(\.value) ?? [:]
         f = (try? c.decodeIfPresent([String: Lossy<SyncFavorite>].self, forKey: .f))?.compactMapValues(\.value) ?? [:]
+        al = try? c.decodeIfPresent(SyncToken.self, forKey: .al)
     }
 }
 
@@ -156,6 +164,13 @@ final class SyncCenter {
 
     /// Hora del servidor, en ms.
     private var now: Double { (Date().timeIntervalSince1970 * 1000 + skew).rounded() }
+
+    /// Iniciar o cerrar sesión en AniList en este iPhone: se lleva al PC en la próxima sincronización.
+    func noteAniListToken(_ token: String) {
+        journal.al = SyncToken(t: token, at: now)
+        saveJournal()
+        schedule(after: 2)
+    }
     private static func round1(_ n: Double) -> Double { n.isFinite ? (n * 10).rounded() / 10 : 0 }
 
     // MARK: Lo que cambia en este iPhone
@@ -299,6 +314,7 @@ final class SyncCenter {
     /// Diario (fuentes con id local) → documento neutro.
     private func neutral(_ srcOf: [String: String]) -> SyncDoc {
         var out = SyncDoc()
+        out.al = journal.al
         for (key, r) in journal.p {
             if key.hasPrefix("ext:") { Self.put(&out.p, key, r); continue }
             guard let sid = r.sid, let src = srcOf[sid], let id = r.r, let k = r.k else { continue }
@@ -335,6 +351,7 @@ final class SyncCenter {
         let p = d.p.filter { !($0.value.gone == true && $0.value.at < cut) }.sorted { $0.value.at > $1.value.at }.prefix(maxProgress)
         out.p = Dictionary(uniqueKeysWithValues: p.map { ($0.key, $0.value) })
         out.f = d.f.filter { !($0.value.gone == true && $0.value.at < cut) }
+        out.al = d.al
         return out
     }
 
@@ -382,16 +399,25 @@ final class SyncCenter {
             }
             let theirs = try Self.parse(data)
             seed()
+            // Una sesión de AniList de antes de sincronizarla cuenta como muy antigua.
+            if journal.al == nil, let t = AniList.shared.syncToken, !t.isEmpty { journal.al = SyncToken(t: t, at: 1); saveJournal() }
             let mine = neutral(srcOf)
             var merged = SyncDoc()
             merged.p = Self.pick(mine.p, theirs.p)
             merged.f = Self.pick(mine.f, theirs.f)
+            merged.al = [mine.al, theirs.al].compactMap { $0 }.max { $0.at < $1.at }
             merged = prune(merged, maxProgress: 300)
-            if merged.p != theirs.p || merged.f != theirs.f {
+            if merged.p != theirs.p || merged.f != theirs.f || merged.al != theirs.al {
                 let json = try JSONEncoder().encode(merged)
                 try await hub.saveSyncData(String(decoding: json, as: UTF8.self))
             }
             await apply(merged, local: local)
+            // Sesión de AniList: si la del otro equipo es más nueva, se usa aquí.
+            if let al = merged.al, al.at > (journal.al?.at ?? 0) {
+                journal.al = al
+                saveJournal()
+                await AniList.shared.adoptSynced(token: al.t)
+            }
             lastSync = .now
             UserDefaults.standard.set(lastSync, forKey: "sync.last")
             lastError = nil

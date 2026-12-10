@@ -8,7 +8,7 @@ import WebKit
 final class AniList {
     static let shared = AniList()
     enum MediaType: String { case anime = "ANIME", manga = "MANGA" }
-    struct Link: Codable, Hashable { let id: Int; let title: String; let total: Int? }
+    struct Link: Codable, Hashable { let id: Int; let title: String; let total: Int?; var romaji: String? = nil; var english: String? = nil }
     struct Viewer: Hashable { let name: String; let avatar: URL? }
 
     private static let tokenKey = "anilist.token"
@@ -33,6 +33,8 @@ final class AniList {
     }
 
     private var token: String? { Keychain.get(Self.tokenKey) }
+    /// Para la sincronización con el PC.
+    var syncToken: String? { token }
 
     private init() {
         loggedIn = token?.isEmpty == false
@@ -44,6 +46,7 @@ final class AniList {
     func save(token: String) async {
         Keychain.set(token, for: Self.tokenKey)
         loggedIn = true
+        SyncCenter.shared.noteAniListToken(token)
         await loadViewer()
     }
 
@@ -51,6 +54,18 @@ final class AniList {
         Keychain.delete(Self.tokenKey)
         loggedIn = false
         viewer = nil
+        SyncCenter.shared.noteAniListToken("")
+    }
+
+    /// Sesión que llega del PC por la sincronización de Jellyfin (no se vuelve a anunciar).
+    func adoptSynced(token: String) async {
+        guard token != (self.token ?? "") else { return }
+        if token.isEmpty {
+            Keychain.delete(Self.tokenKey); loggedIn = false; viewer = nil
+        } else {
+            Keychain.set(token, for: Self.tokenKey); loggedIn = true
+            await loadViewer()
+        }
     }
 
     private func loadViewer() async {
@@ -91,46 +106,144 @@ final class AniList {
         return 0
     }
 
-    /// Título limpio para buscar en AniList: sin idioma del doblaje ni etiquetas, y la temporada como «Season N».
+    /// Formato que indica el título (película, especial, OVA…).
+    static func format(in t: String) -> String? {
+        func has(_ p: String) -> Bool { t.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+        if has(#"pel[ií]cula|\bmovie\b|\bfilm\b|gekijouban"#) { return "MOVIE" }
+        if has(#"\bspecials?\b|\bespecial(es)?\b"#) { return "SPECIAL" }
+        if has(#"\bova\b"#) { return "OVA" }
+        if has(#"\bona\b"#) { return "ONA" }
+        return nil
+    }
+
+    /// Título limpio para buscar en AniList: sin idioma del doblaje, etiquetas ni formato, y la temporada como «Season N».
     static func searchTitle(_ t: String) -> String {
         var s = t
-        for p in [#"\[[^\]]*\]|\([^)]*\)"#,
+        for p in [#"\[[^\]]*\]|\([^)]*\)|~[^~]*~"#,
                   #"(?i)\b(audio\s+)?(latino|castellano|español|espanol|japon[eé]s)\b"#,
                   #"(?i)\b(sub(titulado)?|dub(lado)?|sin censura|uncensored|hd|fhd|1080p|720p)\b"#,
+                  #"(?i)\b(la\s+)?pel[ií]cula\b|\bthe\s+movie\b|\bmovie\b|\bspecials?\b|\bespecial(es)?\b|\bova\b|\bona\b"#,
                   #"(?i)(?:\bs|temporada|season)\s*\d+\b|\b\d+(?:st|nd|rd|th)\s+season"#,
                   #"(?i)(cap[ií]tulo|episodio|episode|ep)\s*\d+"#] {
             s = s.replacingOccurrences(of: p, with: " ", options: .regularExpression)
         }
-        s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[;:,.\-–—\s]+$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
         let n = season(in: t)
         if n > 1 { s += " Season \(n)" }
         return s.isEmpty ? t : s
     }
 
-    /// Clave para recordar el enlace (cada temporada por separado).
+    /// Clave para recordar el enlace (cada temporada y formato por separado).
     static func normalize(_ t: String) -> String {
-        searchTitle(t).lowercased()
+        (format(in: t).map { $0.lowercased() + ":" } ?? "") + searchTitle(t).lowercased()
             .replacingOccurrences(of: #"[^a-z0-9áéíóúñ]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }
 
+    /// Variantes del título: limpio, sin subtítulo («Takagi-san: Experta…» → «Takagi-san») y el original.
+    static func candidates(_ title: String) -> [String] {
+        let clean = searchTitle(title)
+        let head = clean.components(separatedBy: CharacterSet(charactersIn: ":;|")).first?.trimmingCharacters(in: .whitespaces) ?? clean
+        var out: [String] = []
+        for c in [clean, head.count >= 3 ? head : "", title] where !c.isEmpty && !out.contains(c) { out.append(c) }
+        return out
+    }
+
     /// Busca (una vez) a qué obra de AniList corresponde un título local.
     func link(for title: String, type: MediaType) async throws -> Link? {
-        let key = "v2:\(type.rawValue):\(Self.normalize(title))"
+        let key = "v3:\(type.rawValue):\(Self.normalize(title))"
         if let l = links[key] { return l }
-        let q = "query($q:String,$t:MediaType){ Page(perPage:1){ media(search:$q,type:$t){ id episodes chapters title { romaji english } } } }"
-        var d = try await gql(q, ["q": Self.searchTitle(title), "t": type.rawValue])
-        var found = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first
-        if found == nil, Self.searchTitle(title) != title {
-            d = try await gql(q, ["q": title, "t": type.rawValue])
-            found = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first
+        let q = "query($q:String,$t:MediaType){ Page(perPage:8){ media(search:$q,type:$t){ id episodes chapters format title { romaji english } } } }"
+        let fmt = type == .anime ? Self.format(in: title) : nil
+        var found: [String: Any]?
+        for c in Self.candidates(title) {
+            let d = try await gql(q, ["q": c, "t": type.rawValue])
+            let list = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]]) ?? []
+            guard !list.isEmpty else { continue }
+            found = (fmt.flatMap { f in list.first { ($0["format"] as? String) == f } })
+                ?? (fmt == nil ? list.first { ($0["format"] as? String) == "TV" } : nil)
+                ?? list.first
+            break
         }
         guard let m = found, let id = m["id"] as? Int else { return nil }
         let t = (m["title"] as? [String: Any])
         let l = Link(id: id, title: (t?["english"] as? String) ?? (t?["romaji"] as? String) ?? title,
-                     total: (m["episodes"] as? Int) ?? (m["chapters"] as? Int))
+                     total: (m["episodes"] as? Int) ?? (m["chapters"] as? Int),
+                     romaji: t?["romaji"] as? String, english: t?["english"] as? String)
         links[key] = l
         return l
+    }
+
+    /// Nombres estándar (romaji e inglés) de una obra, o nil si AniList no la tiene.
+    func standardNames(for title: String, type: MediaType) async -> (romaji: String, english: String?)? {
+        guard let l = try? await link(for: title, type: type) else { return nil }
+        if let r = l.romaji { return (r, l.english) }
+        guard let d = try? await gql("query($m:Int){ Media(id:$m){ title { romaji english } } }", ["m": l.id]),
+              let t = (d["Media"] as? [String: Any])?["title"] as? [String: Any], let r = t["romaji"] as? String else { return nil }
+        return (r, t["english"] as? String)
+    }
+
+    /// Progreso guardado en AniList (episodios/capítulos vistos), o nil sin sesión o sin entrada.
+    func progress(for title: String, type: MediaType) async -> Int? {
+        guard loggedIn, let l = try? await link(for: title, type: type),
+              let d = try? await gql("query($m:Int){ Media(id:$m){ mediaListEntry { progress } } }", ["m": l.id]) else { return nil }
+        return ((d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any])?["progress"] as? Int
+    }
+
+    // MARK: Escaparate (Inicio)
+
+    struct Showcase: Identifiable, Hashable {
+        let id: Int
+        let romaji: String
+        let english: String?
+        let banner: URL?
+        let cover: URL?
+        let color: String?
+        let synopsis: String
+        let genres: [String]
+        let score: Int?
+        let format: String?
+        let count: Int?
+        let isManga: Bool
+        /// Para buscar en las fuentes: inglés si lo hay, si no romaji.
+        var searchName: String { english?.isEmpty == false ? english! : romaji }
+    }
+    enum ShowcaseKind: String { case trending, popular, manga }
+    @ObservationIgnored private var showcaseCache: [String: [Showcase]] = [:]
+
+    /// Estrenos, populares del último año o manga en tendencia (sin sesión). Se guarda en memoria.
+    func showcase(_ kind: ShowcaseKind, adult: Bool = false) async -> [Showcase] {
+        let key = "\(kind.rawValue):\(adult)"
+        if let c = showcaseCache[key] { return c }
+        let fields = "id type title { romaji english } bannerImage coverImage { extraLarge large color } description(asHtml:false) genres averageScore format episodes chapters"
+        let year = Calendar.current.component(.year, from: Date()) - 1
+        let q: String
+        switch kind {
+        case .manga: q = "query($a:Boolean){ Page(perPage:24){ media(type:MANGA, sort:TRENDING_DESC, isAdult:$a, countryOfOrigin:\"JP\"){ \(fields) } } }"
+        case .trending: q = "query($a:Boolean){ Page(perPage:24){ media(type:ANIME, sort:TRENDING_DESC, status:RELEASING, isAdult:$a){ \(fields) } } }"
+        case .popular: q = "query($a:Boolean){ Page(perPage:24){ media(type:ANIME, sort:POPULARITY_DESC, status_in:[RELEASING,FINISHED], startDate_greater:\(year * 10000), isAdult:$a){ \(fields) } } }"
+        }
+        guard let d = try? await gql(q, ["a": adult]),
+              let media = (d["Page"] as? [String: Any])?["media"] as? [[String: Any]] else { return [] }
+        let list: [Showcase] = media.compactMap { m in
+            guard let id = m["id"] as? Int, let t = m["title"] as? [String: Any], let r = t["romaji"] as? String else { return nil }
+            let cover = m["coverImage"] as? [String: Any]
+            let raw = (m["description"] as? String) ?? ""
+            let clean = raw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "\n\n", with: "\n")
+            return Showcase(id: id, romaji: r, english: t["english"] as? String,
+                            banner: (m["bannerImage"] as? String).flatMap(URL.init(string:)),
+                            cover: ((cover?["extraLarge"] as? String) ?? (cover?["large"] as? String)).flatMap(URL.init(string:)),
+                            color: cover?["color"] as? String, synopsis: clean,
+                            genres: (m["genres"] as? [String]) ?? [], score: m["averageScore"] as? Int,
+                            format: m["format"] as? String,
+                            count: (m["episodes"] as? Int) ?? (m["chapters"] as? Int),
+                            isManga: (m["type"] as? String) == "MANGA")
+        }
+        if !list.isEmpty { showcaseCache[key] = list }
+        return list
     }
 
     /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.

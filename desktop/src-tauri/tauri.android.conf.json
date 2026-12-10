@@ -1,0 +1,12 @@
+{
+  "identifier": "com.keytaas.justplay",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Just-Play",
+        "backgroundColor": "#0b0b12"
+      }
+    ]
+  }
+}

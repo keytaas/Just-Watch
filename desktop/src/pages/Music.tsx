@@ -1,59 +1,11 @@
 import { motion } from "framer-motion";
 import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, Play, RefreshCw, Search as SearchIcon, ThumbsUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Empty, PageWrap, Spinner, Tabs } from "../components/common";
+import { CopyButton, Empty, PageWrap, Spinner, Tabs, Shelf } from "../components/common";
+import { DownloadButton, LikeButton, likedIds, sentIds } from "../components/MusicButtons";
 import { playSongs, useMusic } from "../lib/musicplayer";
 import { errText, toast } from "../lib/ui";
-import { account, home, queueOf, search, suggestions, type HomeItem, type HomeShelf, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
-
-const likedIds = new Set<string>();
-
-function LikeButton({ id }: { id: string }) {
-  const [on, setOn] = useState(likedIds.has(id));
-  const toggle = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const next = !on;
-    setOn(next);
-    try {
-      await rate(id, next);
-      if (next) likedIds.add(id); else likedIds.delete(id);
-    } catch (x) {
-      setOn(!next);
-      toast(errText(x), "err");
-    }
-  };
-  return (
-    <motion.button className="icon-btn" style={{ width: 32, height: 32 }} whileTap={{ scale: 0.8 }} onClick={toggle} title={on ? "Quitar «Me gusta»" : "Me gusta"}>
-      <ThumbsUp size={14} fill={on ? "var(--accent)" : "none"} color={on ? "var(--accent)" : "currentColor"} />
-    </motion.button>
-  );
-}
-
-const sentIds = new Set<string>();
-
-/** «Descargar»: la añade a la lista máster de YouTube; MeTube la descarga. */
-function DownloadButton({ id }: { id: string }) {
-  const [state, setState] = useState<"idle" | "busy" | "done">(sentIds.has(id) ? "done" : "idle");
-  const go = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (state !== "idle") return;
-    setState("busy");
-    try {
-      await sendToMaster(id);
-      sentIds.add(id);
-      setState("done");
-      toast("Añadida a su lista máster: MeTube la descargará", "ok");
-    } catch (x) {
-      setState("idle");
-      toast(errText(x), "err");
-    }
-  };
-  return (
-    <motion.button className="icon-btn" style={{ width: 32, height: 32 }} whileTap={{ scale: 0.8 }} onClick={go} title={state === "done" ? "Ya está en la lista máster" : "Descargar (lista máster)"}>
-      {state === "busy" ? <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2, margin: 0 }} /> : state === "done" ? <Check size={14} color="var(--accent)" /> : <Download size={14} />}
-    </motion.button>
-  );
-}
+import { account, home, queueOf, search, searchYouTube, suggestions, type HomeItem, type HomeShelf, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
 
 /** Elegir la lista de YouTube a la que van las descargas. */
 function DownloadListPicker() {
@@ -88,9 +40,10 @@ function SongList({ songs }: { songs: Song[] }) {
             {head && <div className="nav-label" style={{ paddingLeft: 10 }}>{head}</div>}
             <motion.div className={`song wide ${s.videoId === playing ? "active" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => playSongs(songs, i)}>
               <span className="n">{i + 1}</span>
-              <img src={s.thumb} alt="" referrerPolicy="no-referrer" />
+              <img src={s.thumb || `https://i.ytimg.com/vi/${s.videoId}/mqdefault.jpg`} alt="" loading="lazy" referrerPolicy="no-referrer" />
               <div style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.artist}{s.album ? ` · ${s.album}` : ""}</small></div>
               <small className="muted">{s.duration}</small>
+              <CopyButton text={s.artist ? `${s.title} - ${s.artist}` : s.title} size={14} />
               <LikeButton id={s.videoId} />
               <DownloadButton id={s.videoId} />
             </motion.div>
@@ -122,20 +75,20 @@ function Feed() {
       {shelves.map((sh, k) => (
         <motion.section key={sh.title + k} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(k, 8) * 0.05 }}>
           <div className="row-head"><h2>{sh.title}</h2></div>
-          <div className="feed-row">
+          <Shelf className="feed-row">
             {sh.items.map((it, i) => {
               const title = it.kind === "song" ? it.song.title : it.title;
               const sub = it.kind === "song" ? it.song.artist : it.subtitle;
               const th = it.kind === "song" ? it.song.thumb : it.thumb;
               return (
                 <motion.div key={i} className="feed-card" whileHover={{ y: -4 }} onClick={() => playItem(it)}>
-                  <div className="cover">{th ? <img src={th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
+                  <div className="cover">{th ? <img loading="lazy" decoding="async" src={th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
                   <b>{title}</b>
                   <small>{sub}</small>
                 </motion.div>
               );
             })}
-          </div>
+          </Shelf>
         </motion.section>
       ))}
     </div>
@@ -148,20 +101,26 @@ function MusicSearch() {
   const [sugg, setSugg] = useState<string[]>([]);
   const [res, setRes] = useState<Song[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [where, setWhere] = useState<"ytm" | "yt">(() => (sessionStorage.getItem("jw.music.where") as "yt") || "ytm");
   const timer = useRef<number | undefined>(undefined);
-  const run = async (text: string) => {
+  const gen = useRef(0);
+  const run = async (text: string, w = where) => {
     if (!text.trim()) return;
+    clearTimeout(timer.current);
+    gen.current++; // las sugerencias que lleguen tarde ya no se muestran
     setSugg([]);
     setBusy(true);
     sessionStorage.setItem("jw.music.q", text);
-    try { setRes(await search(text)); } catch (e) { toast(errText(e), "err"); setRes([]); }
+    try { setRes(await (w === "yt" ? searchYouTube(text) : search(text))); } catch (e) { toast(errText(e), "err"); setRes([]); }
     setBusy(false);
   };
+  const pickWhere = (w: "ytm" | "yt") => { setWhere(w); sessionStorage.setItem("jw.music.where", w); if (q.trim()) run(q, w); };
   useEffect(() => { if (q) run(q); }, []);
   const type = (v: string) => {
     setQ(v);
     clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { if (v.trim()) suggestions(v).then(setSugg).catch(() => {}); else setSugg([]); }, 250);
+    const g = ++gen.current;
+    timer.current = window.setTimeout(() => { if (v.trim()) suggestions(v).then((l) => g === gen.current && setSugg(l)).catch(() => {}); else setSugg([]); }, 250);
   };
   return (
     <div>
@@ -170,7 +129,11 @@ function MusicSearch() {
           <input className="input grow" autoFocus value={q} onChange={(e) => type(e.target.value)} placeholder="Canciones, artistas, álbumes…" onBlur={() => setTimeout(() => setSugg([]), 150)} />
           <button className="btn primary" type="submit"><SearchIcon size={15} /> Buscar</button>
         </div>
-        {sugg.length > 0 && (
+        <div className="row" style={{ gap: 6, marginTop: 10 }}>
+          <button type="button" className={`chip ${where === "ytm" ? "on" : ""}`} onClick={() => pickWhere("ytm")}>YouTube Music</button>
+          <button type="button" className={`chip ${where === "yt" ? "on" : ""}`} onClick={() => pickWhere("yt")}>YouTube</button>
+        </div>
+        {sugg.length > 0 && !busy && (
           <div className="sugg panel">
             {sugg.map((t) => <button type="button" key={t} onMouseDown={() => { setQ(t); run(t); }}>{t}</button>)}
           </div>
@@ -232,7 +195,7 @@ export function MusicPage() {
   return (
     <PageWrap>
       <div className="row" style={{ marginBottom: 18 }}>
-        {acc?.photo ? <img src={acc.photo} referrerPolicy="no-referrer" style={{ width: 56, height: 56, borderRadius: "50%" }} alt="" /> : <div className="brand-logo" style={{ width: 56, height: 56 }}><Music2 /></div>}
+        {acc?.photo ? <img loading="lazy" decoding="async" src={acc.photo} referrerPolicy="no-referrer" style={{ width: 56, height: 56, borderRadius: "50%" }} alt="" /> : <div className="brand-logo" style={{ width: 56, height: 56 }}><Music2 /></div>}
         <div className="grow">
           <div className="eyebrow">● YouTube Music</div>
           <h1 className="page-title" style={{ margin: 0 }}>{acc?.name ?? "Música"}</h1>
@@ -256,7 +219,7 @@ export function MusicPage() {
         <div className="lists-grid">
           {lists.map((pl, i) => (
             <motion.div key={pl.id} className="list-tile" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -6 }} onClick={() => openList(pl)}>
-              <div className="list-cover single">{pl.thumb ? <img src={pl.thumb} alt="" referrerPolicy="no-referrer" /> : <Music2 size={40} />}</div>
+              <ListCover pl={pl} />
               <div className="card-title">{pl.title}</div>
               <div className="card-sub">{pl.subtitle}</div>
             </motion.div>
@@ -279,7 +242,7 @@ export function MusicPage() {
             <p className="hint">Según el historial que guarda YouTube Music.</p>
             {st.topArtists.map((a, i) => (
               <div key={a.name} className="artist-bar">
-                <img src={a.thumb} referrerPolicy="no-referrer" alt="" />
+                <img loading="lazy" decoding="async" src={a.thumb} referrerPolicy="no-referrer" alt="" />
                 <motion.div className="track" initial={{ width: 0 }} animate={{ width: `${(a.count / st.topArtists[0].count) * 100}%` }} transition={{ delay: i * 0.06, type: "spring", stiffness: 120, damping: 20 }}>
                   {a.name} · {a.count}
                 </motion.div>
@@ -294,4 +257,19 @@ export function MusicPage() {
       ))}
     </PageWrap>
   );
+}
+
+/** Portada de una lista: la suya o, si YouTube no da ninguna, un mosaico con sus 4 primeras canciones. */
+function ListCover({ pl }: { pl: YtPlaylist }) {
+  const [thumbs, setThumbs] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (pl.thumb) return;
+    let alive = true;
+    playlistSongs(pl.id).then((s) => alive && setThumbs(s.map((x) => x.thumb).filter(Boolean).slice(0, 4) as string[])).catch(() => alive && setThumbs([]));
+    return () => { alive = false; };
+  }, [pl.id, pl.thumb]);
+  if (pl.thumb) return <div className="list-cover single"><img loading="lazy" decoding="async" src={pl.thumb} alt="" referrerPolicy="no-referrer" /></div>;
+  if (thumbs && thumbs.length >= 4) return <div className="list-cover">{thumbs.map((t, i) => <img key={i} loading="lazy" decoding="async" src={t} alt="" referrerPolicy="no-referrer" />)}</div>;
+  if (thumbs && thumbs.length) return <div className="list-cover single"><img loading="lazy" decoding="async" src={thumbs[0]} alt="" referrerPolicy="no-referrer" /></div>;
+  return <div className="list-cover single"><Music2 size={40} /></div>;
 }

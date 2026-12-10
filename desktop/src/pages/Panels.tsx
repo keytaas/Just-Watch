@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Card, Chips, Empty, PageWrap, Spinner } from "../components/common";
+import { Card, Chips, Empty, PageWrap, Spinner, Shelf } from "../components/common";
 import { categories, classify, items, SECTIONS, type Category, type Item, type Kind, type SectionId } from "../lib/catalog";
 import { proxiedSync, proxyPort } from "../lib/native";
 import { settings } from "../lib/store";
@@ -78,7 +78,9 @@ async function searchServers(q: string, sections: SectionId[] | "all"): Promise<
     const ok = new Set(wanted.map((c) => c.id));
     out.push(...all.filter((i) => i.name.toLowerCase().includes(n) && (!i.categoryId || ok.has(i.categoryId))));
   })));
-  return out.slice(0, 200);
+  // La misma obra puede estar en varias bibliotecas o listas: una sola vez.
+  const seen = new Set<string>();
+  return out.filter((i) => { const k = `${i.sourceId}:${i.id}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 200);
 }
 
 /** Qué apartados tienen categorías en sus servidores (para no mostrar chips vacíos). */
@@ -117,9 +119,9 @@ function ExtResults({ e, q }: { e: Installed; q: string }) {
     <>
       <div className="row-head"><h2>{e.name}</h2></div>
       {!list ? <Spinner /> : (
-        <div className="hscroll">
+        <Shelf className="hscroll">
           {list.map((it, i) => <Card key={it.link + i} index={i} title={it.name} src={img(it.imageUrl)} onClick={() => ui.set({ overlay: { kind: "ext", extId: String(e.id), link: it.link, name: it.name, imageUrl: img(it.imageUrl) } })} />)}
-        </div>
+        </Shelf>
       )}
     </>
   );
@@ -163,7 +165,7 @@ export function SearchResults({ q, sections, extCats, music }: { q: string; sect
           <div className="row-head"><h2>Música</h2></div>
           {songs.slice(0, 12).map((x) => (
             <div key={x.videoId} className="song" onClick={() => ytmPlay(x.videoId).catch((e) => toast(errText(e), "err"))}>
-              <img src={x.thumb} alt="" referrerPolicy="no-referrer" />
+              <img loading="lazy" decoding="async" src={x.thumb} alt="" referrerPolicy="no-referrer" />
               <div style={{ minWidth: 0 }}><b>{x.title}</b><small>{x.artist}</small></div>
             </div>
           ))}
@@ -296,7 +298,7 @@ export function PanelPage({ panel }: { panel: PanelId }) {
       {deb.length < 2 && (exts.length > 0 || (cats?.length ?? 0) > 0) && (
         <div className="cat-bar">
           {chipEl("all", "Todo")}
-          {exts.map((e) => chipEl(`ext:${e.id}`, e.name, <img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 14, height: 14, borderRadius: 4 }} onError={(x) => ((x.target as HTMLImageElement).style.display = "none")} />))}
+          {exts.map((e) => chipEl(`ext:${e.id}`, e.name, <img loading="lazy" decoding="async" src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 14, height: 14, borderRadius: 4 }} onError={(x) => ((x.target as HTMLImageElement).style.display = "none")} />))}
           {exts.length > 0 && (cats?.length ?? 0) > 0 && <span className="cat-sep" />}
           {cats?.map((c) => chipEl(`cat:${catKey(c)}`, c.name, multi ? <small className="muted">{secMeta(c.section).title}</small> : undefined))}
         </div>
@@ -348,8 +350,9 @@ export function PanelPage({ panel }: { panel: PanelId }) {
 }
 
 /** Buscador global (Ctrl+K). */
-export function GlobalSearchPage() {
-  const [q, setQ] = useState("");
+export function GlobalSearchPage({ initial = "" }: { initial?: string }) {
+  const [q, setQ] = useState(initial);
+  useEffect(() => { if (initial) setQ(initial); }, [initial]);
   const [deb, setDeb] = useState("");
   useEffect(() => { const t = setTimeout(() => setDeb(q.trim()), 350); return () => clearTimeout(t); }, [q]);
   return (
@@ -357,7 +360,7 @@ export function GlobalSearchPage() {
       <div className="eyebrow"><Sparkles size={13} /> Todo a la vez</div>
       <h1 className="page-title">Buscar en todo</h1>
       <SearchBox value={q} onChange={setQ} placeholder="Películas, series, anime, manga, música…" autoFocus />
-      {deb.length >= 2 ? <SearchResults q={deb} sections="all" extCats={["anime", "hentai", "jav", "manga"]} music /> : (
+      {deb.length >= 2 ? <SearchResults q={deb} sections="all" extCats={["anime", "hentai", "jav", "manga"]} /> : (
         <Empty icon="(｀・ω・´)" title="¿Qué busca, señor?"><span>Escriba al menos 2 letras. Atajo: Ctrl + K.</span></Empty>
       )}
     </PageWrap>

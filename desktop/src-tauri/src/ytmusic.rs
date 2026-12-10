@@ -3,7 +3,9 @@
 
 use sha1::{Digest, Sha1};
 use std::{path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
-use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
+use tauri::{webview::PageLoadEvent, Emitter, WebviewUrl, WebviewWindowBuilder};
 
 const ORIGIN: &str = "https://music.youtube.com";
 const LOGIN_URL: &str = "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F";
@@ -38,6 +40,7 @@ fn sapisid_hash(cookies: &str) -> Option<String> {
     Some(format!("SAPISIDHASH {ts}_{}", hex::encode(h.finalize())))
 }
 
+#[cfg(desktop)]
 /// Lee las cookies de la ventana de login y las guarda si ya hay sesión.
 async fn capture(app: &AppHandle) -> Result<bool, String> {
     let Some(win) = app.get_webview_window("ytm-login") else { return Ok(false) };
@@ -61,6 +64,7 @@ async fn capture(app: &AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn ytm_login(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("ytm-login") {
@@ -106,13 +110,20 @@ pub fn ytm_set_cookies(app: AppHandle, cookies: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn ytm_logout(app: AppHandle) -> Result<(), String> {
     let _ = std::fs::remove_file(cookie_file(&app)?);
+    #[cfg(desktop)]
+    logout_windows(&app);
+    Ok(())
+}
+
+#[cfg(desktop)]
+fn logout_windows(app: &AppHandle) {
     for label in ["ytm-login", "ytm-player"] {
         if let Some(w) = app.get_webview_window(label) {
             let _ = w.close();
         }
     }
     // Cierra la sesión de Google del almacén de la webview, en una ventana oculta.
-    let w = WebviewWindowBuilder::new(&app, "ytm-logout", WebviewUrl::External("https://accounts.google.com/Logout".parse().unwrap()))
+    let w = WebviewWindowBuilder::new(app, "ytm-logout", WebviewUrl::External("https://accounts.google.com/Logout".parse().unwrap()))
         .visible(false)
         .on_page_load(|win, p| {
             if p.event() == PageLoadEvent::Finished {
@@ -121,12 +132,12 @@ pub async fn ytm_logout(app: AppHandle) -> Result<(), String> {
         })
         .build();
     let _ = w;
-    Ok(())
 }
 
 /// Abre la canción en una sola ventana «YouTube Music» de la app (misma sesión que el login).
 /// La primera vez carga la web; después reutiliza esa ventana en vez de abrir el navegador cada vez.
 /// La ventana no tiene permisos de la app (la capacidad `default` es solo de `main`).
+#[cfg(desktop)]
 #[tauri::command]
 pub fn ytm_play(app: AppHandle, video_id: String) -> Result<(), String> {
     if video_id.is_empty() || video_id.len() > 32 || !video_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -204,4 +215,19 @@ pub async fn ytm_call(app: AppHandle, endpoint: String, body: serde_json::Value)
         return Err(format!("YouTube Music respondió {status}"));
     }
     r.json().await.map_err(|e| e.to_string())
+}
+
+/// En el móvil no hay ventanas extra: se pegan las cookies a mano y se escucha en el reproductor de la app.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn ytm_login(app: AppHandle) -> Result<(), String> {
+    let _ = app;
+    Err("En el móvil pegue la cabecera Cookie de YouTube Music (Música › Cuenta).".into())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub fn ytm_play(app: AppHandle, video_id: String) -> Result<(), String> {
+    let _ = (app, video_id);
+    Err("En el móvil las canciones suenan en el reproductor de la app.".into())
 }

@@ -47,6 +47,10 @@ final class AppModel {
     var readChapters: Set<String> = Store.load(Set<String>.self, key: "manga.read.v1") ?? [] {
         didSet { Store.save(readChapters, key: "manga.read.v1") }
     }
+    /// Episodios y capítulos de fuentes integradas ya vistos o leídos ("ext:<id>:<url>").
+    var watchedKeys: Set<String> = Store.load(Set<String>.self, key: "ext.watched.v1") ?? [] {
+        didSet { Store.save(watchedKeys, key: "ext.watched.v1") }
+    }
     var mangaLanguage: MangaLanguage = Store.load(MangaLanguage.self, key: "manga.language.v1") ?? .spanishFirst {
         didSet { Store.save(mangaLanguage, key: "manga.language.v1") }
     }
@@ -56,6 +60,15 @@ final class AppModel {
 
     // MARK: Estado en memoria
     var adultUnlocked = false
+    /// Pestaña abierta y búsqueda pedida desde otra pantalla (p. ej. «Ver ahora» del carrusel).
+    var tab = 0
+    var searchRequest: String?
+
+    /// Abre el buscador global con un texto.
+    func search(_ q: String) {
+        searchRequest = q
+        tab = 2
+    }
     private(set) var isLoading = false
     private(set) var hasLoaded = false
     private(set) var errors: [String] = []
@@ -269,6 +282,7 @@ final class AppModel {
             AniList.shared.track(title: a.series, number: a.episode, type: .anime)
         }
         SyncCenter.shared.noteProgress(request, position: position, duration: duration)
+        if position / duration > 0.85, !watchedKeys.contains(request.key) { watchedKeys.insert(request.key) }
         progress.removeAll { $0.key == request.key }
         if position / duration > 0.95 { return }
         progress.insert(ProgressEntry(key: request.key, item: request.item, url: request.url, title: request.title,
@@ -335,7 +349,21 @@ final class AppModel {
         switch entry.kind {
         case .media: entry.media.map { isHidden($0) } ?? true
         case .manga: entry.manga.map { isMangaHidden($0) } ?? true
-        case .ext: !adultAccessible
+        case .ext: !adultAccessible && !["anime", "mangaGeneral"].contains(entry.extCategory ?? "")
+        }
+    }
+
+    /// «Me gusta»: favoritos de fuentes integradas y de servidores en una sola lista.
+    var likedEntries: [SavedEntry] {
+        (extFavorites + favorites.map(SavedEntry.media)).filter { !isHidden($0) }
+    }
+
+    /// Etiqueta corta con la fuente de una entrada guardada.
+    func sourceTag(of e: SavedEntry) -> String? {
+        switch e.kind {
+        case .media: e.media.flatMap { m in sources.first { $0.id == m.sourceID }?.name }
+        case .manga: "MangaDex"
+        case .ext: e.extID.flatMap { id in ExtensionHub.shared.builtins.first { $0.id == id }?.name }
         }
     }
 
