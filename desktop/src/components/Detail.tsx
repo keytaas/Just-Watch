@@ -13,6 +13,7 @@ import { categoryOf, ext, extStore, isAnime, pageRef, type MChapter, type MDetai
 import { Poster, Spinner, Tabs } from "./common";
 import { AddToList, FavButton } from "./Lists";
 import { extRef, itemRef } from "../lib/lists";
+import { nextChapter, setNext } from "../lib/nextup";
 
 export function Sheet({ children, backdrop, onClose }: { children: ReactNode; backdrop?: string; onClose: () => void }) {
   useEffect(() => {
@@ -99,16 +100,31 @@ export function ItemDetail({ item }: { item: Item }) {
     }
   };
   const playMain = () => launch({ url: streamUrl(src, item), title: item.name, poster: item.poster, key: `${item.sourceId}:${item.kind}:${item.id}`, live: item.kind === "live" });
-  const playEp = (e: Episode) => {
-    launch({
+  /** Petición de un episodio; deja apuntado el siguiente (temporada tras temporada) para el reproductor. */
+  const epReq = (e: Episode): PlayRequest => {
+    const r: PlayRequest = {
       url: e.url,
       title: item.name,
       subtitle: `T${e.season} · E${e.number} — ${e.title}`,
       poster: item.poster,
       key: `${item.sourceId}:ep:${e.id}`,
       anime: isAnimeCat ? { series: item.name, episode: e.number } : undefined,
+    };
+    const all = Object.keys(d?.seasons ?? {}).map(Number).sort((a, b) => a - b).flatMap((k) => d?.seasons?.[k] ?? []);
+    const i = all.findIndex((x) => x.id === e.id);
+    const following = i >= 0 ? all[i + 1] : undefined;
+    setNext(r.key, following && {
+      label: `T${following.season} · E${following.number}`,
+      load: async () => {
+        const n = epReq(following);
+        if (!n.url.startsWith("stremio://")) return { ...n, headers: n.headers ?? playHeaders(src) };
+        const list = await stremioStreams(s.sources, n.url);   // Stremio: el primer stream que den sus add-ons
+        return list.length ? { ...n, url: list[0].url, headers: list[0].headers } : null;
+      },
     });
+    return r;
   };
+  const playEp = (e: Episode) => launch(epReq(e));
   const dl = async (url: string, name: string, sub: string) => {
     try {
       await startDownload({ url, title: name, fileName: fileNameFor(name, url), poster: item.poster, subfolder: sub });
@@ -247,9 +263,10 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
     }
   };
 
-  const playVideo = (v: MVideo, ch: MChapter) => {
+  /** Petición de un episodio; su siguiente resuelve el vídeo cuando haga falta, con la misma calidad si la hay. */
+  const extReq = (v: MVideo, ch: MChapter): PlayRequest => {
     const i = chapters.indexOf(ch);
-    play({
+    const r: PlayRequest = {
       url: v.url,
       headers: v.headers,
       title,
@@ -257,7 +274,20 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       poster: imageUrl || d?.imageUrl,
       key: `ext:${extId}:${ch.url}`,
       anime: e && categoryOf(e) === "jav" ? undefined : { series: title, episode: epNumber(ch.name, i, chapters.length), adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw), label: ch.name },
+    };
+    const following = nextChapter(chapters, ch, numberIn);
+    setNext(r.key, following && {
+      label: following.name,
+      load: async () => {
+        const list = await ext.videos(extId, following.url);
+        const v2 = list?.find((x) => x.quality === v.quality) ?? list?.[0];
+        return v2 ? extReq(v2, following) : null;
+      },
     });
+    return r;
+  };
+  const playVideo = (v: MVideo, ch: MChapter) => {
+    play(extReq(v, ch));
     ui.set({ overlay: null });
   };
   /** Capítulo de manga → .cbz en su carpeta de importación (para JustSet). */

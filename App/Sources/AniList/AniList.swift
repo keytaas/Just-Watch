@@ -28,6 +28,9 @@ final class AniList {
         didSet { Store.save(links, key: "anilist.links.v1") }
     }
     @ObservationIgnored private var done: Set<String> = []
+    @ObservationIgnored private var malIDs: [String: Int] = Store.load([String: Int].self, key: "anilist.mal.v1") ?? [:] {
+        didSet { Store.save(malIDs, key: "anilist.mal.v1") }
+    }
 
     private var token: String? { Keychain.get(Self.tokenKey) }
 
@@ -99,6 +102,17 @@ final class AniList {
                      total: (m["episodes"] as? Int) ?? (m["chapters"] as? Int))
         links[key] = l
         return l
+    }
+
+    /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.
+    func malID(for title: String) async throws -> Int? {
+        let key = Self.normalize(title)
+        if let id = malIDs[key] { return id }
+        guard let l = try await link(for: title, type: .anime) else { return nil }
+        let d = try await gql("query($m:Int){ Media(id:$m){ idMal } }", ["m": l.id])
+        guard let id = (d["Media"] as? [String: Any])?["idMal"] as? Int else { return nil }
+        malIDs[key] = id
+        return id
     }
 
     /// Marca el episodio/capítulo `number` si es mayor que el progreso actual en AniList.

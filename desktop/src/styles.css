@@ -164,6 +164,9 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 .player-top .t { flex: 1; }
 .player-top .t b { display: block; font-size: 17px; }
 .player-top .t small { color: rgba(255, 255, 255, 0.7); }
+.skip-btn { position: absolute; right: 28px; bottom: 86px; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(20, 20, 28, 0.72); backdrop-filter: blur(14px); color: white; font-weight: 700; font-size: 14px; cursor: pointer; transition: transform 0.15s, background 0.15s; }
+.skip-btn:hover { background: rgba(40, 40, 56, 0.85); transform: translateY(-2px); }
+.skip-card { position: absolute; right: 28px; bottom: 86px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; padding: 14px 16px; border-radius: 16px; background: rgba(20, 20, 28, 0.8); backdrop-filter: blur(14px); color: white; font-size: 14px; }
 .player-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: rgba(255, 255, 255, 0.85); pointer-events: none; }
 .spinner { width: 46px; height: 46px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.15); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

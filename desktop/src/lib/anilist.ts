@@ -71,6 +71,21 @@ async function linkFor(title: string, type: MediaKind) {
   return link;
 }
 
+const malIds = createStore<Record<string, number>>("jw.anilist.mal", {});
+
+/** Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList. */
+export async function malIdFor(title: string): Promise<number | null> {
+  const key = normalizeTitle(title);
+  const hit = malIds.get()[key];
+  if (hit) return hit;
+  const link = await linkFor(title, "ANIME");
+  if (!link) return null;
+  const d = await gql<{ Media: { idMal: number | null } }>("query($m:Int){ Media(id:$m){ idMal } }", { m: link.id });
+  const id = d.Media?.idMal;
+  if (id) malIds.set({ [key]: id });
+  return id ?? null;
+}
+
 const scrobbled = new Set<string>();
 
 /** Marca un episodio (anime) o capítulo (manga). Solo sube el progreso, nunca lo baja. */
