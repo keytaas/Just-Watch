@@ -59,9 +59,9 @@ struct IntroSplash: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.18))
                         Capsule()
-                            .fill(LinearGradient(colors: [.pink, .purple, .cyan], startPoint: .leading, endPoint: .trailing))
+                            .fill(.white)
                             .frame(width: 220 * progress)
-                            .shadow(color: .pink, radius: 6)
+                            .shadow(color: .white.opacity(0.8), radius: 6)
                     }
                     .frame(width: 220, height: 6)
                 }
