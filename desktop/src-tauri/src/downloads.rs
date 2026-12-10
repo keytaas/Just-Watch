@@ -232,7 +232,7 @@ pub async fn jellyfin_refresh(url: &str, key: &str) -> Result<(), String> {
     let base = url.trim_end_matches('/');
     let r = reqwest::Client::new()
         .post(format!("{base}/Library/Refresh"))
-        .header("X-Emby-Token", key)
+        .header("Authorization", format!("MediaBrowser Token=\"{key}\""))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -248,7 +248,7 @@ pub async fn jellyfin_test(url: String, key: String) -> Result<serde_json::Value
     let base = url.trim_end_matches('/');
     let r = reqwest::Client::new()
         .get(format!("{base}/System/Info"))
-        .header("X-Emby-Token", key)
+        .header("Authorization", format!("MediaBrowser Token=\"{key}\""))
         .timeout(Duration::from_secs(8))
         .send()
         .await

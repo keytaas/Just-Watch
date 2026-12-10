@@ -42,8 +42,9 @@ final class JellyfinSource: MediaSource {
         var req = URLRequest(url: comps.url!)
         req.httpMethod = method
         req.timeoutInterval = 30
-        req.setValue(authHeader, forHTTPHeaderField: "X-Emby-Authorization")
-        if let token { req.setValue(token, forHTTPHeaderField: "X-Emby-Token") }
+        // Jellyfin nuevo (10.11+) solo lee la cabecera Authorization: X-Emby-Authorization, X-Emby-Token y
+        // `api_key` son la forma antigua y, si no, responde 400 al iniciar sesión. La sesión va dentro (Token="…").
+        req.setValue(authHeader, forHTTPHeaderField: "Authorization")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -147,9 +148,9 @@ final class JellyfinSource: MediaSource {
         guard let token else { return nil }
         let saver = DataSaver.active   // ahorro de datos: audio a 128 kbps, vídeo a ~480p y 1.5 Mbps
         if type == "Audio" {
-            return URL(string: base.absoluteString + "/Audio/\(id)/universal?api_key=\(token)&UserId=\(userID ?? "")&DeviceId=\(Self.deviceID)&Container=mp3,aac,m4a,flac,alac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac&MaxStreamingBitrate=\(saver ? 128_000 : 320_000)")
+            return URL(string: base.absoluteString + "/Audio/\(id)/universal?ApiKey=\(token)&UserId=\(userID ?? "")&DeviceId=\(Self.deviceID)&Container=mp3,aac,m4a,flac,alac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac&MaxStreamingBitrate=\(saver ? 128_000 : 320_000)")
         }
-        return URL(string: base.absoluteString + "/Videos/\(id)/master.m3u8?api_key=\(token)&MediaSourceId=\(id)&DeviceId=\(Self.deviceID)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MaxStreamingBitrate=\(saver ? 1_500_000 : 40_000_000)&RequireAvc=false" + (saver ? "&MaxWidth=854&MaxHeight=480" : ""))
+        return URL(string: base.absoluteString + "/Videos/\(id)/master.m3u8?ApiKey=\(token)&MediaSourceId=\(id)&DeviceId=\(Self.deviceID)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MaxStreamingBitrate=\(saver ? 1_500_000 : 40_000_000)&RequireAvc=false" + (saver ? "&MaxWidth=854&MaxHeight=480" : ""))
     }
 
     private func item(_ d: [String: Any], category: String?) -> MediaItem? {
