@@ -57,6 +57,7 @@ function api(): Promise<any> {
         events: {
           onReady: () => { yt.setVolume(state.volume); resolve(yt); },
           onStateChange: (e: any) => {
+            if (isDirect()) return; // suena una canción de su servidor
             const S = window.YT.PlayerState;
             if (e.data === S.PLAYING) set({ playing: true, loading: false, duration: yt.getDuration() || state.duration, live: isLive(), error: undefined });
             else if (e.data === S.PAUSED) set({ playing: false });
@@ -64,6 +65,7 @@ function api(): Promise<any> {
             else if (e.data === S.ENDED) next(true);
           },
           onError: (e: any) => {
+            if (isDirect()) return;
             // 101/150: el autor no deja reproducirlo fuera de YouTube. Se salta a la siguiente.
             const msg = e.data === 101 || e.data === 150 ? "Esta canción no se puede reproducir fuera de YouTube" : "No se pudo reproducir esta canción";
             set({ error: msg, loading: false });
@@ -82,15 +84,41 @@ function api(): Promise<any> {
   });
   clearInterval(tick);
   tick = window.setInterval(() => {
-    if (yt?.getCurrentTime && state.playing) set({ time: yt.getCurrentTime(), duration: yt.getDuration() || state.duration, live: isLive() });
+    if (yt?.getCurrentTime && state.playing && !isDirect()) set({ time: yt.getCurrentTime(), duration: yt.getDuration() || state.duration, live: isLive() });
   }, 500);
   return ready;
 }
+
+// ---------------------------------------------------------------- audio directo (Jellyfin)
+let audio: HTMLAudioElement | null = null;
+function player(): HTMLAudioElement {
+  if (audio) return audio;
+  const a = new Audio();
+  a.preload = "auto";
+  a.volume = state.volume / 100;
+  a.addEventListener("playing", () => set({ playing: true, loading: false, live: false, error: undefined }));
+  a.addEventListener("pause", () => set({ playing: false }));
+  a.addEventListener("waiting", () => set({ loading: true }));
+  a.addEventListener("timeupdate", () => set({ time: a.currentTime, duration: Number.isFinite(a.duration) ? a.duration : state.duration }));
+  a.addEventListener("ended", () => next(true));
+  a.addEventListener("error", () => { set({ error: "No se pudo reproducir esta canción de su servidor", loading: false }); setTimeout(() => next(true), 1200); });
+  audio = a;
+  return a;
+}
+const isDirect = () => !!state.queue[state.index]?.src;
 
 async function load(index: number) {
   const s = state.queue[index];
   if (!s) return;
   set({ index, loading: true, time: 0, duration: 0, live: false, error: undefined });
+  if (s.src) {
+    try { yt?.pauseVideo?.(); } catch { /* aún no cargado */ }
+    const a = player();
+    a.src = s.src;
+    a.play().catch(() => set({ loading: false }));
+    return;
+  }
+  audio?.pause();
   const p = await api();
   p.loadVideoById(s.videoId);
 }
@@ -100,7 +128,7 @@ export async function playSongs(songs: Song[], start = 0) {
   if (!songs.length) return;
   set({ queue: songs, index: start });
   await load(start);
-  if (songs.length === 1) {
+  if (songs.length === 1 && !songs[0].src) {
     radio(songs[0].videoId).then((r) => {
       if (state.queue[0]?.videoId !== songs[0].videoId) return;
       set({ queue: [songs[0], ...r.filter((x) => x.videoId !== songs[0].videoId)] });
@@ -109,7 +137,9 @@ export async function playSongs(songs: Song[], start = 0) {
 }
 
 export function toggle() {
-  if (!yt || state.index < 0) return;
+  if (state.index < 0) return;
+  if (isDirect()) { const a = player(); if (a.paused) a.play().catch(() => {}); else a.pause(); return; }
+  if (!yt) return;
   if (state.playing) yt.pauseVideo(); else yt.playVideo();
 }
 export function next(auto = false) {
@@ -117,17 +147,19 @@ export function next(auto = false) {
   else if (auto) set({ playing: false });
 }
 export function prev() {
-  if (state.time > 4 || state.index === 0) { yt?.seekTo(0, true); return; }
+  if (state.time > 4 || state.index === 0) { if (isDirect()) player().currentTime = 0; else yt?.seekTo(0, true); return; }
   load(state.index - 1);
 }
-export function seek(t: number) { yt?.seekTo(t, true); set({ time: t }); }
+export function seek(t: number) { if (isDirect()) player().currentTime = t; else yt?.seekTo(t, true); set({ time: t }); }
 export function setVolume(v: number) {
   localStorage.setItem("jw.music.vol", String(v));
   yt?.setVolume(v);
+  if (audio) audio.volume = v / 100;
   set({ volume: v });
 }
 export function jump(index: number) { load(index); }
 export function stop() {
   yt?.stopVideo();
+  if (audio) { audio.pause(); audio.removeAttribute("src"); }
   set({ queue: [], index: -1, playing: false, loading: false, time: 0, duration: 0 });
 }

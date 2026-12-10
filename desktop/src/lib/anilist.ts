@@ -222,3 +222,22 @@ export function showcase(kind: "trending" | "popular" | "manga", adult = false):
 
 /** Nombre para buscar en las fuentes: inglés si lo hay, si no romaji. */
 export const searchName = (m: { title: { romaji: string; english?: string } }) => m.title.english || m.title.romaji;
+
+const altCache = new Map<string, Promise<string[]>>();
+/** Otros nombres (inglés y romaji) de lo que se busca, para encontrarlo en fuentes que usan el otro. */
+export function altNames(q: string): Promise<string[]> {
+  const key = q.trim().toLowerCase();
+  if (!altCache.has(key)) {
+    const pr = gql<{ Page: { media: { title: { romaji: string; english?: string } }[] } }>(
+      "query($q:String){ Page(perPage:1){ media(search:$q, sort:SEARCH_MATCH){ title { romaji english } } } }", { q },
+    )
+      .then((d) => {
+        const t = d.Page.media[0]?.title;
+        if (!t) return [];
+        return [t.english, t.romaji].filter((x): x is string => !!x && x.trim().toLowerCase() !== key);
+      })
+      .catch(() => [] as string[]);
+    altCache.set(key, pr);
+  }
+  return altCache.get(key)!;
+}

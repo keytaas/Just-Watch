@@ -138,10 +138,20 @@ async fn handle(
     if let Some(range) = headers.get("range") {
         req = req.header("Range", range.clone());
     }
+    // Las imágenes van solo con Referer, como las pide un navegador: algunos servidores (MangaDex)
+    // rechazan una imagen que llega con cabecera Origin.
+    let is_image = url::Url::parse(&p.u)
+        .map(|u| {
+            let path = u.path().to_lowercase();
+            [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"].iter().any(|e| path.ends_with(e))
+        })
+        .unwrap_or(false);
     if let Some(r) = &p.r {
         req = req.header("Referer", r.as_str());
-        if let Ok(u) = url::Url::parse(r) {
-            req = req.header("Origin", u.origin().ascii_serialization());
+        if !is_image {
+            if let Ok(u) = url::Url::parse(r) {
+                req = req.header("Origin", u.origin().ascii_serialization());
+            }
         }
     }
     if let Some(h) = &p.h {

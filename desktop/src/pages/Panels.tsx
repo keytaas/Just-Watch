@@ -1,3 +1,4 @@
+import { altNames } from "../lib/anilist";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -107,13 +108,22 @@ function useExtImg(e: Installed) {
   return img;
 }
 
-function ExtResults({ e, q }: { e: Installed; q: string }) {
+function ExtResults({ e, q, alts = [] }: { e: Installed; q: string; alts?: string[] }) {
   const [list, setList] = useState<MItem[] | null>(null);
   const img = useExtImg(e);
+  const altKey = alts.join("|");
   useEffect(() => {
     setList(null);
-    ext.search(String(e.id), q, 1).then((r) => setList(r.list.slice(0, 30))).catch(() => setList([]));
-  }, [e.id, q]);
+    let alive = true;
+    // Busca con lo escrito y con su otro nombre (inglés / romaji), sin repetir resultados.
+    const one = (t: string) => ext.search(String(e.id), t, 1).then((r) => r.list).catch(() => [] as MItem[]);
+    Promise.all([q, ...alts].map(one)).then((all) => {
+      if (!alive) return;
+      const seen = new Set<string>();
+      setList(all.flat().filter((it) => !seen.has(it.link) && !!seen.add(it.link)).slice(0, 30));
+    });
+    return () => { alive = false; };
+  }, [e.id, q, altKey]);
   if (list && list.length === 0) return null;
   return (
     <>
@@ -141,12 +151,25 @@ export function SearchResults({ q, sections, extCats, music }: { q: string; sect
   });
   const [media, setMedia] = useState<Item[] | null>(null);
   const [songs, setSongs] = useState<Song[] | null>(null);
+  const [alts, setAlts] = useState<string[] | null>(null);
+  const animeLike = extCats.some((c) => c === "anime" || c === "hentai" || c === "manga");
   useEffect(() => {
+    setAlts(null);
+    if (!animeLike) { setAlts([]); return; }
+    let alive = true;
+    altNames(q).then((a) => alive && setAlts(a.slice(0, 2)));
+    return () => { alive = false; };
+  }, [q]);
+  useEffect(() => {
+    if (alts === null) return;
     setMedia(null);
     const secs = sections === "all" ? "all" : sections.filter((x) => adultOk || !ADULT.includes(x));
-    searchServers(q, secs).then(setMedia).catch(() => setMedia([]));
+    Promise.all([q, ...alts].map((t) => searchServers(t, secs).catch(() => [] as Item[]))).then((all) => {
+      const seen = new Set<string>();
+      setMedia(all.flat().filter((i) => { const k = `${i.sourceId}:${i.kind}:${i.id}`; return !seen.has(k) && !!seen.add(k); }));
+    });
     if (music && loggedIn) ytSearch(q).then(setSongs).catch(() => setSongs([]));
-  }, [q, adultOk]);
+  }, [q, adultOk, alts]);
   return (
     <>
       {s.sources.length > 0 && (
@@ -159,7 +182,7 @@ export function SearchResults({ q, sections, extCats, music }: { q: string; sect
           )}
         </>
       )}
-      {exts.map((e) => <ExtResults key={e.id} e={e} q={q} />)}
+      {alts !== null && exts.map((e) => <ExtResults key={e.id} e={e} q={q} alts={categoryOf(e) === "jav" ? [] : alts} />)}
       {music && songs && songs.length > 0 && (
         <>
           <div className="row-head"><h2>Música</h2></div>

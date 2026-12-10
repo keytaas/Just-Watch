@@ -227,12 +227,12 @@ function Hero({ list }: { list: Showcase[] }) {
       <AnimatePresence mode="wait">
         <motion.div key={it.id} className="content" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} transition={{ duration: 0.4 }}>
           <span className="eyebrow">✦ En tendencia · AniList{it.averageScore ? ` · ★ ${(it.averageScore / 10).toFixed(1)}` : ""}</span>
-          <h1>{it.title.romaji}</h1>
-          {it.title.english && it.title.english !== it.title.romaji && <div className="hero-alt">{it.title.english}</div>}
+          <h1>{it.title.english || it.title.romaji}</h1>
+          {it.title.english && it.title.english !== it.title.romaji && <div className="hero-alt">{it.title.romaji}</div>}
           {desc && <p>{desc}</p>}
           <div className="row">
             <button className="btn white" onClick={() => go({ id: "search", q: searchName(it) })}><Play size={16} fill="currentColor" /> Ver ahora</button>
-            <CopyButton text={it.title.romaji} label="Copiar nombre" />
+            <CopyButton text={it.title.english || it.title.romaji} label="Copiar nombre" />
           </div>
         </motion.div>
       </AnimatePresence>
@@ -253,7 +253,7 @@ function AniRow({ title, kind }: { title: string; kind: "trending" | "popular" |
       <div className="row-head"><h2>{title}</h2></div>
       {!list ? <Spinner /> : (
         <Shelf className="hscroll">
-          {list.map((m, i) => <Card key={m.id} index={i} title={m.title.romaji} sub={m.title.english && m.title.english !== m.title.romaji ? m.title.english : undefined} src={m.coverImage.large} onClick={() => go({ id: "search", q: searchName(m) })} />)}
+          {list.map((m, i) => <Card key={m.id} index={i} title={m.title.english || m.title.romaji} sub={m.title.english && m.title.english !== m.title.romaji ? m.title.romaji : undefined} src={m.coverImage.large} onClick={() => go({ id: "search", q: searchName(m) })} />)}
         </Shelf>
       )}
     </>

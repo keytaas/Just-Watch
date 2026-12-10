@@ -111,13 +111,13 @@ private struct AniHeroPage: View {
             ], startPoint: .top, endPoint: .bottom)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text(media.romaji)
+                Text(media.mainName)
                     .font(.system(size: 28, weight: .heavy, design: .rounded))
                     .lineLimit(2).minimumScaleFactor(0.75)
                     .shadow(radius: 8)
-                    .contextMenu { Button { UIPasteboard.general.string = media.romaji } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
-                if let en = media.english, en.lowercased() != media.romaji.lowercased() {
-                    Text(en).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                    .contextMenu { Button { UIPasteboard.general.string = media.mainName } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
+                if media.mainName.lowercased() != media.romaji.lowercased() {
+                    Text(media.romaji).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 }
                 HStack(spacing: 10) {
                     if let s = media.score { Label("\(s)%", systemImage: "star.fill") }
@@ -179,7 +179,7 @@ struct AniRow: View {
                                     Button { model.search(m.searchName) } label: { AniCard(media: m) }
                                         .buttonStyle(PressableStyle())
                                         .contextMenu {
-                                            Button { UIPasteboard.general.string = m.romaji } label: { Label("Copiar nombre", systemImage: "doc.on.doc") }
+                                            Button { UIPasteboard.general.string = m.mainName } label: { Label("Copiar nombre", systemImage: "doc.on.doc") }
                                             Button { model.search(m.searchName) } label: { Label("Buscar en las fuentes", systemImage: "magnifyingglass") }
                                         }
                                 }
@@ -219,7 +219,7 @@ private struct AniCard: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 5)
-            Text(media.romaji)
+            Text(media.mainName)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(2)
