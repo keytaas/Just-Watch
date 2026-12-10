@@ -53,16 +53,39 @@ export async function saveProgress(mediaId: number, progress: number, total?: nu
 }
 
 /** Qué serie de AniList corresponde a cada título local (lo elige el usuario una vez). */
-export const anilistLinks = createStore<Record<string, { id: number; title: string; episodes?: number }>>("jw.anilist.links", {});
+export const anilistLinks = createStore<Record<string, { id: number; title: string; episodes?: number }>>("jw.anilist.links2", {});
 
+/** Temporada escrita en el título («S3», «Temporada 2», «2nd Season»…), o 0. */
+const seasonIn = (t: string) => {
+  const m = t.match(/(?:\bs|temporada|season)\s*(\d+)\b/i) || t.match(/\b(\d+)(?:st|nd|rd|th)\s+season/i);
+  return m ? Number(m[1]) : 0;
+};
+
+/** Título limpio para buscar en AniList: sin idioma del doblaje ni etiquetas, y la temporada como «Season N». */
+export function searchTitle(t: string) {
+  const season = seasonIn(t);
+  let s = t
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
+    .replace(/\b(audio\s+)?(latino|castellano|español|espanol|japon[eé]s)\b/gi, " ")
+    .replace(/\b(sub(titulado)?|dub(lado)?|sin censura|uncensored|hd|fhd|1080p|720p)\b/gi, " ")
+    .replace(/(?:\bs|temporada|season)\s*\d+\b|\b\d+(?:st|nd|rd|th)\s+season/gi, " ")
+    .replace(/(cap[ií]tulo|episodio|episode|ep)\s*\d+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (season > 1) s += ` Season ${season}`;
+  return s || t;
+}
+
+/** Clave para recordar el enlace con AniList (cada temporada por separado). */
 export const normalizeTitle = (t: string) =>
-  t.toLowerCase().replace(/\[[^\]]*\]|\([^)]*\)/g, "").replace(/(temporada|season|cap[ií]tulo|episodio|episode|ep)\s*\d+/g, "").replace(/[^a-z0-9áéíóúñ]+/g, " ").trim();
+  searchTitle(t).toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, " ").trim();
 
 async function linkFor(title: string, type: MediaKind) {
   const key = (type === "MANGA" ? "manga:" : "") + normalizeTitle(title);
   let link = anilistLinks.get()[key];
   if (!link) {
-    const found = await searchAnime(title, type);
+    let found = await searchAnime(searchTitle(title), type);
+    if (!found.length && searchTitle(title) !== title) found = await searchAnime(title, type);
     if (!found.length) return null;
     const m = found[0];
     link = { id: m.id, title: m.title.english || m.title.romaji, episodes: m.episodes ?? m.chapters };
@@ -97,7 +120,7 @@ export async function scrobble(series: string, episode: number, type: MediaKind 
   scrobbled.add(once);
   try {
     const link = await linkFor(series, type);
-    if (!link) return null;
+    if (!link) throw new Error(`no encontré «${searchTitle(series)}»`);
     const cur = await gql<{ Media: { mediaListEntry?: { progress: number; status: string } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { progress status } } }`, { m: link.id });
     if ((cur.Media.mediaListEntry?.progress ?? 0) >= episode) return null;
     await saveProgress(link.id, episode, link.episodes, cur.Media.mediaListEntry?.status === "COMPLETED");
@@ -106,6 +129,15 @@ export async function scrobble(series: string, episode: number, type: MediaKind 
     scrobbled.delete(once);
     throw e;
   }
+}
+
+/** Progreso guardado en AniList para un título (0 si no está en su lista). */
+export async function anilistProgress(title: string, type: MediaKind = "ANIME"): Promise<number> {
+  if (!settings.get().anilistToken) return 0;
+  const link = await linkFor(title, type);
+  if (!link) return 0;
+  const d = await gql<{ Media: { mediaListEntry?: { progress: number } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { progress } } }`, { m: link.id });
+  return d.Media.mediaListEntry?.progress ?? 0;
 }
 
 export async function isFavourite(title: string, type: MediaKind) {

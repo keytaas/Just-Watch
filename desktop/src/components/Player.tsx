@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Download, ExternalLink, FastForward, Play, SkipForward } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scrobble } from "../lib/anilist";
+import { noteProgress } from "../lib/watched";
 import { fileNameFor, openExternal, proxied, startDownload, startJustSet } from "../lib/native";
 import { library, saveProgress, type PlayRequest } from "../lib/store";
 import { nextFor, skipTimes, type SkipInterval } from "../lib/nextup";
@@ -102,6 +103,7 @@ export function Player({ req }: { req: PlayRequest }) {
     const timer = setInterval(() => {
       if (!v.duration || !isFinite(v.duration)) return;
       saveProgress(req, v.currentTime, v.duration);
+      noteProgress(req.key, v.currentTime, v.duration);
       if (req.anime && !scrobbled.current && v.currentTime / v.duration > 0.85) {
         scrobbled.current = true;
         scrobble(req.anime.series, req.anime.episode)

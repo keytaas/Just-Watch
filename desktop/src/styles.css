@@ -284,3 +284,7 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 .music-search .sugg button { display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; background: none; border: 0; color: inherit; cursor: pointer; }
 .music-search .sugg button:hover { background: var(--surface); }
 .main.has-music .page { padding-bottom: 130px; }
+.ep-tools { gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; align-items: center; }
+.episode.seen { opacity: 0.62; }
+.episode.seen .num { color: var(--accent); }
+.episode.picked { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
