@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, CheckSquare, Download, Eye, EyeOff, ListChecks, Play, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { numberIn, scrobble, standardNames, type MediaKind } from "../lib/anilist";
-import { AniListStar } from "./Lists";
+import { AniListScore, AniListStar } from "./Lists";
 import { categories, classify, detail as loadDetail, playHeaders, streamUrl, type Detail, type Episode, type Item } from "../lib/catalog";
 import { stremioStreams, type StreamChoice } from "../lib/moresources";
 import type { PlayRequest } from "../lib/store";
@@ -197,6 +197,7 @@ export function ItemDetail({ item }: { item: Item }) {
             )}
             <FavButton r={saved} />
             <AddToList r={saved} />
+            {isAnimeCat && <AniListScore title={item.name} type="ANIME" />}
             {isAnimeCat && <AniListStar title={item.name} type="ANIME" />}
           </div>
           {(item.kind === "series" ? episodes.length > 0 : item.kind === "movie" && src.kind !== "stremio" && src.kind !== "jellyfin") && <div style={{ margin: "-8px 0 16px" }}><DestSwitch /></div>}
@@ -410,6 +411,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
           <div className="row" style={{ marginBottom: 16 }}>
             <FavButton r={saved} />
             <AddToList r={saved} />
+            {e && categoryOf(e) !== "jav" && <AniListScore title={title} type={anime ? "ANIME" : "MANGA"} />}
             {e && categoryOf(e) !== "jav" && <AniListStar title={title} type={anime ? "ANIME" : "MANGA"} />}
           </div>
           {err && <p className="err">{err}</p>}

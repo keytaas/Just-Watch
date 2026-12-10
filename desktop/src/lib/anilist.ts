@@ -189,6 +189,22 @@ export async function anilistProgress(title: string, type: MediaKind = "ANIME"):
   return d.Media.mediaListEntry?.progress ?? 0;
 }
 
+/** Puntuación del usuario en AniList, del 1 al 10 (0 = sin puntuar). */
+export async function myScore(title: string, type: MediaKind) {
+  const link = await linkFor(title, type);
+  if (!link) return 0;
+  const d = await gql<{ Media: { mediaListEntry?: { score: number } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) } } }`, { m: link.id });
+  return Math.round(d.Media.mediaListEntry?.score ?? 0);
+}
+
+/** Puntúa del 1 al 10 (0 quita la nota). Si no estaba en su lista, AniList lo añade. */
+export async function setScore(title: string, type: MediaKind, score: number) {
+  const link = await linkFor(title, type);
+  if (!link) throw new Error(`No encontré «${title}» en AniList`);
+  await gql(`mutation($m:Int,$s:Int){ SaveMediaListEntry(mediaId:$m, scoreRaw:$s){ id } }`, { m: link.id, s: Math.max(0, Math.min(10, score)) * 10 });
+  return link.title;
+}
+
 export async function isFavourite(title: string, type: MediaKind) {
   const link = await linkFor(title, type);
   if (!link) return false;

@@ -366,6 +366,23 @@ final class AniList {
         }
     }
 
+    /// Puntuación del usuario, del 1 al 10 (0 = sin puntuar).
+    func myScore(title: String, type: MediaType) async -> Int {
+        guard loggedIn, let l = try? await link(for: title, type: type),
+              let d = try? await gql("query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) } } }", ["m": l.id]),
+              let e = (d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any] else { return 0 }
+        return Int(((e["score"] as? Double) ?? Double((e["score"] as? Int) ?? 0)).rounded())
+    }
+
+    /// Puntúa del 1 al 10 (0 quita la nota). Si no estaba en su lista, AniList lo añade.
+    func setScore(title: String, type: MediaType, score: Int) async throws {
+        guard let l = try await link(for: title, type: type) else {
+            throw NSError(domain: "AniList", code: 2, userInfo: [NSLocalizedDescriptionKey: "No encontré «\(title)» en AniList."])
+        }
+        _ = try await gql("mutation($m:Int,$s:Int){ SaveMediaListEntry(mediaId:$m, scoreRaw:$s){ id } }",
+                          ["m": l.id, "s": max(0, min(10, score)) * 10])
+    }
+
     func isFavourite(title: String, type: MediaType) async -> Bool {
         guard loggedIn, let l = try? await link(for: title, type: type),
               let d = try? await gql("query($m:Int){ Media(id:$m){ isFavourite } }", ["m": l.id]) else { return false }
@@ -505,6 +522,14 @@ struct AniListFavButton: View {
 
     var body: some View {
         if al.loggedIn {
+            HStack(spacing: 8) {
+                AniListScoreMenu(title: title, type: type)
+                star
+            }
+        }
+    }
+
+    private var star: some View {
             Button {
                 busy = true
                 Task {
@@ -523,6 +548,51 @@ struct AniListFavButton: View {
             .disabled(busy)
             .sensoryFeedback(.success, trigger: fav)
             .task(id: title) { fav = await al.isFavourite(title: title, type: type) }
+    }
+}
+
+/// Puntuación del 1 al 10 en AniList, junto a la estrella de favorito.
+struct AniListScoreMenu: View {
+    let title: String
+    let type: AniList.MediaType
+    @State private var al = AniList.shared
+    @State private var score = 0
+    @State private var busy = false
+
+    var body: some View {
+        Menu {
+            Section("Puntuar en AniList") {
+                ForEach((1...10).reversed(), id: \.self) { n in
+                    Button { pick(n) } label: {
+                        if n == score { Label("\(n)", systemImage: "checkmark") } else { Text("\(n)") }
+                    }
+                }
+            }
+            if score > 0 { Button("Quitar nota", role: .destructive) { pick(0) } }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: score > 0 ? "star.circle.fill" : "star.circle")
+                if score > 0 { Text("\(score)").font(.footnote.weight(.bold)).monospacedDigit() }
+            }
+            .foregroundStyle(score > 0 ? Color(red: 0.48, green: 0.64, blue: 1) : .white)
+            .padding(.horizontal, score > 0 ? 10 : 8).padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: Capsule())
+            .opacity(busy ? 0.5 : 1)
+        }
+        .disabled(busy)
+        .sensoryFeedback(.selection, trigger: score)
+        .task(id: title) { score = await al.myScore(title: title, type: type) }
+    }
+
+    private func pick(_ n: Int) {
+        busy = true
+        Task {
+            do {
+                try await al.setScore(title: title, type: type, score: n)
+                score = n
+                al.lastNotice = n > 0 ? "AniList: \(title) · \(n)/10" : "AniList: nota quitada"
+            } catch { al.error = error.localizedDescription }
+            busy = false
         }
     }
 }
