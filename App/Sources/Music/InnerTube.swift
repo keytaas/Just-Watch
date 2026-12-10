@@ -106,6 +106,39 @@ actor InnerTube {
         return songs.uniqued()
     }
 
+    /// Búsqueda en YouTube normal (vídeos largos, directos, versiones que no están en YouTube Music).
+    func searchYouTube(_ query: String) async throws -> [OnlineSong] {
+        var request = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/search?prettyPrint=false")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        let client: [String: Any] = ["clientName": "WEB", "clientVersion": "2.20251201.00.00",
+                                     "hl": Locale.current.language.languageCode?.identifier ?? "es", "gl": Locale.current.region?.identifier ?? "US"]
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "params": "EgIQAQ%3D%3D", "context": ["client": client]])
+        let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw Failure.http(http.statusCode) }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.badResponse }
+        var out: [OnlineSong] = []
+        func text(_ o: Any?) -> String {
+            guard let d = o as? [String: Any] else { return "" }
+            if let runs = d["runs"] as? [[String: Any]] { return runs.compactMap { $0["text"] as? String }.joined() }
+            return d["simpleText"] as? String ?? ""
+        }
+        YTJSON.walk(json) { key, value in
+            guard key == "videoRenderer", let v = value as? [String: Any], let id = v["videoId"] as? String,
+                  !out.contains(where: { $0.videoID == id }) else { return }
+            let len = text(v["lengthText"])
+            let parts = len.split(separator: ":").compactMap { Double($0) }
+            let secs = parts.reduce(0) { $0 * 60 + $1 }
+            out.append(OnlineSong(videoID: id, title: text(v["title"]), artist: text(v["ownerText"] ?? v["longBylineText"]),
+                                  album: nil, duration: secs > 0 ? secs : nil,
+                                  thumbnailURL: URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")))
+        }
+        return out
+    }
+
     func suggestions(_ query: String) async throws -> [String] {
         let json = try await call("music/get_search_suggestions", ["input": query])
         var out: [String] = []

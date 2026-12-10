@@ -263,6 +263,56 @@ final class AniList {
         return out
     }
 
+    // MARK: Mi lista (página de AniList)
+
+    struct Profile: Hashable { let id: Int; let name: String; let avatar: URL?; let banner: URL?; let count: Int; let episodes: Int; let minutes: Int }
+    struct Entry: Identifiable, Hashable {
+        let id: Int
+        let mediaID: Int
+        var progress: Int
+        let total: Int?
+        let english: String?
+        let romaji: String
+        let cover: URL?
+        let nextEpisode: Int?
+        let nextInDays: Int?
+        var name: String { english?.isEmpty == false ? english! : romaji }
+    }
+
+    func profile() async throws -> Profile {
+        let d = try await gql("query { Viewer { id name avatar { large } bannerImage statistics { anime { count episodesWatched minutesWatched } } } }")
+        let v = (d["Viewer"] as? [String: Any]) ?? [:]
+        let st = ((v["statistics"] as? [String: Any])?["anime"] as? [String: Any]) ?? [:]
+        return Profile(id: v["id"] as? Int ?? 0, name: v["name"] as? String ?? "AniList",
+                       avatar: ((v["avatar"] as? [String: Any])?["large"] as? String).flatMap(URL.init(string:)),
+                       banner: (v["bannerImage"] as? String).flatMap(URL.init(string:)),
+                       count: st["count"] as? Int ?? 0, episodes: st["episodesWatched"] as? Int ?? 0, minutes: st["minutesWatched"] as? Int ?? 0)
+    }
+
+    /// Lista de anime del usuario con un estado (CURRENT, PLANNING, COMPLETED, PAUSED).
+    func myList(user: Int, status: String) async throws -> [Entry] {
+        let q = "query($u:Int,$s:MediaListStatus){ MediaListCollection(userId:$u,type:ANIME,status:$s,sort:UPDATED_TIME_DESC){ lists { entries { id progress media { id episodes title { romaji english } coverImage { large } nextAiringEpisode { episode timeUntilAiring } } } } } }"
+        let d = try await gql(q, ["u": user, "s": status])
+        let lists = ((d["MediaListCollection"] as? [String: Any])?["lists"] as? [[String: Any]]) ?? []
+        return lists.flatMap { ($0["entries"] as? [[String: Any]]) ?? [] }.compactMap { e in
+            guard let id = e["id"] as? Int, let m = e["media"] as? [String: Any], let mid = m["id"] as? Int,
+                  let t = m["title"] as? [String: Any], let r = t["romaji"] as? String else { return nil }
+            let next = m["nextAiringEpisode"] as? [String: Any]
+            return Entry(id: id, mediaID: mid, progress: e["progress"] as? Int ?? 0, total: m["episodes"] as? Int,
+                         english: t["english"] as? String, romaji: r,
+                         cover: ((m["coverImage"] as? [String: Any])?["large"] as? String).flatMap(URL.init(string:)),
+                         nextEpisode: next?["episode"] as? Int,
+                         nextInDays: (next?["timeUntilAiring"] as? Int).map { Int(ceil(Double($0) / 86400)) })
+        }
+    }
+
+    /// Cambia el progreso a mano (+1 / −1 en la página de AniList).
+    func setProgress(mediaID: Int, progress: Int, total: Int?) async throws {
+        let status = (total.map { progress >= $0 } ?? false) ? "COMPLETED" : "CURRENT"
+        _ = try await gql("mutation($m:Int,$p:Int,$s:MediaListStatus){ SaveMediaListEntry(mediaId:$m,progress:$p,status:$s){ id } }",
+                          ["m": mediaID, "p": progress, "s": status])
+    }
+
     /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.
     func malID(for title: String) async throws -> Int? {
         let key = Self.normalize(title)

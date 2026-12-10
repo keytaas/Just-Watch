@@ -320,10 +320,11 @@ struct YTMLibrarySection: View {
             if ytm.loggedIn {
                 NavigationLink { YTMSongsScreen(kind: .liked) } label: { Label("Me gusta", systemImage: "hand.thumbsup.fill") }
                 NavigationLink { YTMSongsScreen(kind: .history) } label: { Label("Historial", systemImage: "clock.arrow.circlepath") }
+                NavigationLink { YTMStatsScreen() } label: { Label("Estadísticas", systemImage: "chart.bar.fill") }
                 ForEach(playlists) { c in
                     NavigationLink { YTMSongsScreen(kind: .playlist(c)) } label: {
                         HStack(spacing: 12) {
-                            ArtworkView(data: nil, url: c.thumbnailURL, cornerRadius: 6).frame(width: 40, height: 40)
+                            PlaylistCover(collection: c).frame(width: 40, height: 40)
                             VStack(alignment: .leading) {
                                 Text(c.title).lineLimit(1)
                                 Text(c.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -416,5 +417,101 @@ struct YTMDownloadPlaylistPicker: View {
             do { lists = try await InnerTube.shared.libraryPlaylists() } catch { self.error = error.localizedDescription }
             loading = false
         }
+    }
+}
+
+/// Portada de una lista: la suya o, si YouTube no da ninguna, un mosaico con sus 4 primeras canciones.
+struct PlaylistCover: View {
+    let collection: OnlineCollection
+    @State private var thumbs: [URL] = []
+
+    var body: some View {
+        Group {
+            if let u = collection.thumbnailURL {
+                ArtworkView(data: nil, url: u, cornerRadius: 6)
+            } else if thumbs.count >= 4 {
+                Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                    GridRow { cell(thumbs[0]); cell(thumbs[1]) }
+                    GridRow { cell(thumbs[2]); cell(thumbs[3]) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                ArtworkView(data: nil, url: thumbs.first, cornerRadius: 6)
+            }
+        }
+        .task(id: collection.playlistID) {
+            guard collection.thumbnailURL == nil, thumbs.isEmpty else { return }
+            let songs = (try? await InnerTube.shared.playlistSongs(collection.playlistID)) ?? []
+            thumbs = Array(songs.compactMap(\.thumbnailURL).prefix(4))
+        }
+    }
+
+    private func cell(_ u: URL) -> some View {
+        Color.clear.aspectRatio(1, contentMode: .fit).overlay(ArtworkView(data: nil, url: u, cornerRadius: 0)).clipped()
+    }
+}
+
+/// Estadísticas de escucha según el historial de YouTube Music (como en el PC).
+struct YTMStatsScreen: View {
+    @State private var history: [OnlineSong]?
+    @State private var likedCount: Int?
+
+    private var topArtists: [(name: String, count: Int, thumb: URL?)] {
+        var counts: [String: (Int, URL?)] = [:]
+        for s in history ?? [] {
+            for a in s.artist.components(separatedBy: CharacterSet(charactersIn: ",&")).map({ $0.trimmingCharacters(in: .whitespaces) }) where !a.isEmpty {
+                counts[a] = ((counts[a]?.0 ?? 0) + 1, counts[a]?.1 ?? s.thumbnailURL)
+            }
+        }
+        return Array(counts.map { (name: $0.key, count: $0.value.0, thumb: $0.value.1) }.sorted { $0.count > $1.count }.prefix(10))
+    }
+
+    var body: some View {
+        List {
+            if let history {
+                Section {
+                    HStack {
+                        stat("\(history.count)", "reproducciones recientes")
+                        stat(topArtists.first?.name ?? "—", "artista más escuchado")
+                        stat(likedCount.map(String.init) ?? "…", "canciones que le gustan")
+                    }
+                }
+                Section {
+                    let top = topArtists
+                    let maxCount = max(top.first?.count ?? 1, 1)
+                    ForEach(top, id: \.name) { a in
+                        HStack(spacing: 12) {
+                            ArtworkView(data: nil, url: a.thumb, cornerRadius: 20).frame(width: 40, height: 40)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack { Text(a.name).lineLimit(1); Spacer(); Text("\(a.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                                GeometryReader { g in
+                                    Capsule().fill(Theme.gradient).frame(width: g.size.width * CGFloat(a.count) / CGFloat(maxCount))
+                                }
+                                .frame(height: 5)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Artistas más escuchados")
+                } footer: {
+                    Text("Según el historial que guarda YouTube Music.")
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle("Estadísticas")
+        .task {
+            history = (try? await InnerTube.shared.history()) ?? []
+            likedCount = (try? await InnerTube.shared.likedSongs())?.count
+        }
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value).font(.headline).lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
     }
 }

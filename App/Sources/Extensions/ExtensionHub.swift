@@ -119,6 +119,16 @@ final class ExtensionHub {
                     code: shared + "\n" + code))
             }
         }
+        // Las instaladas de otros repositorios de Mangayomi (sin el _shared.js de JustGet).
+        let have = Set(list.map(\.id))
+        for x in ExternalRepos.shared.installed where !have.contains(x.id) {
+            guard let code = ExternalRepos.shared.code(for: x.id) else { continue }
+            let nsfw = x.isNsfw ?? false
+            let category: ExtensionInfo.Category = x.isAnime ? (nsfw ? .hentai : .anime) : (nsfw ? .manga : .mangaGeneral)
+            list.append(ExtensionInfo(id: x.id, name: x.name, lang: x.lang, baseUrl: x.baseUrl,
+                                      iconUrl: x.iconUrl.flatMap(URL.init(string:)), isNsfw: nsfw, isAnime: x.isAnime,
+                                      category: category, version: x.version, code: code))
+        }
         builtins = list
     }
 
