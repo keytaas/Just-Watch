@@ -4,7 +4,7 @@ import { useState } from "react";
 import { jump, next, prev, seek, setVolume, stop, toggle, useMusic } from "../lib/musicplayer";
 import { ytmPlay } from "../lib/ytmusic";
 import { CopyButton } from "./common";
-import { DownloadButton, LikeButton } from "./MusicButtons";
+import { DownloadButton, LikeButton, Rom, SongCopy, SongText } from "./MusicButtons";
 
 const mmss = (s: number) => (isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
 
@@ -19,13 +19,12 @@ export function MusicBar() {
         <motion.div className="music-bar" initial={{ y: 90, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 90, opacity: 0 }} transition={{ type: "spring", stiffness: 320, damping: 30 }}>
           <img loading="lazy" decoding="async" src={s.thumb || `https://i.ytimg.com/vi/${s.videoId}/hqdefault.jpg`} alt="" referrerPolicy="no-referrer" className={m.playing ? "spin-soft" : ""} />
           <div className="mb-info">
-            <b>{s.title}</b>
-            <small>{m.error ?? s.artist}</small>
+            {m.error ? <><b><Rom text={s.title} /></b><small>{m.error}</small></> : <SongText s={s} />}
           </div>
           <div className="mb-actions">
             <LikeButton id={s.videoId} />
             <DownloadButton id={s.videoId} />
-            <CopyButton text={s.artist ? `${s.title} - ${s.artist}` : s.title} size={14} />
+            <SongCopy s={s} />
           </div>
           <div className="mb-center">
             <div className="mb-buttons">
@@ -59,7 +58,7 @@ export function MusicBar() {
                 {m.queue.map((q, i) => (
                   <div key={q.videoId + i} className={`song ${i === m.index ? "active" : ""}`} onClick={() => jump(i)}>
                     <img loading="lazy" decoding="async" src={q.thumb || `https://i.ytimg.com/vi/${q.videoId}/mqdefault.jpg`} alt="" referrerPolicy="no-referrer" />
-                    <div style={{ minWidth: 0 }}><b>{q.title}</b><small>{q.artist}</small></div>
+                    <div style={{ minWidth: 0 }}><SongText s={q} /></div>
                   </div>
                 ))}
               </motion.div>

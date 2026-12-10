@@ -29,8 +29,8 @@ struct QueueView: View {
         HStack(spacing: 12) {
             ArtworkView(item: item).frame(width: 40, height: 40)
             VStack(alignment: .leading) {
-                Text(item.title).lineLimit(1)
-                Text(item.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.title.romaji).lineLimit(1)
+                Text(item.artist.romaji).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .contentShape(Rectangle())

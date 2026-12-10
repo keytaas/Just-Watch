@@ -9,9 +9,9 @@ struct TrackRow: View {
         HStack(spacing: 12) {
             ArtworkView(data: track.artwork, url: track.artworkURL).frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.title).lineLimit(1)
+                Text(track.title.romaji).lineLimit(1)
                     .foregroundStyle(player.current?.trackID == track.id ? Color.accentColor : .primary)
-                Text(track.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(track.artist.romaji).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
             if track.isOnline {

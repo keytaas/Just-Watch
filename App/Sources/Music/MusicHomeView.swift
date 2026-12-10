@@ -66,8 +66,8 @@ struct MusicHomeView: View {
     private func cardBody(url: URL?, title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ArtworkView(data: nil, url: url, cornerRadius: 10).frame(width: 150, height: 150)
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(title.romaji).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(subtitle.romaji).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(width: 150)
     }

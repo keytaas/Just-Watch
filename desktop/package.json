@@ -4,11 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/copy-dict.mjs && vite",
+    "build": "node scripts/copy-dict.mjs && tsc --noEmit && vite build",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@patdx/kuromoji": "^1.0.4",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-http": "^2.10.0",
@@ -17,7 +18,8 @@
     "hls.js": "^1.7.4",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "wanakana": "^5.3.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

@@ -2,7 +2,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, Play, RefreshCw, Search as SearchIcon, ThumbsUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, Empty, PageWrap, Spinner, Tabs, Shelf } from "../components/common";
-import { DownloadButton, LikeButton, likedIds, sentIds } from "../components/MusicButtons";
+import { DownloadButton, LikeButton, likedIds, Rom, sentIds, SongCopy, SongText } from "../components/MusicButtons";
 import { playSongs, useMusic } from "../lib/musicplayer";
 import { errText, toast } from "../lib/ui";
 import { account, home, queueOf, search, searchYouTube, suggestions, type HomeItem, type HomeShelf, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
@@ -41,9 +41,9 @@ function SongList({ songs }: { songs: Song[] }) {
             <motion.div className={`song wide ${s.videoId === playing ? "active" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 25) * 0.015 }} onClick={() => playSongs(songs, i)}>
               <span className="n">{i + 1}</span>
               <img src={s.thumb || `https://i.ytimg.com/vi/${s.videoId}/mqdefault.jpg`} alt="" loading="lazy" referrerPolicy="no-referrer" />
-              <div style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.artist}{s.album ? ` · ${s.album}` : ""}</small></div>
+              <div style={{ minWidth: 0 }}><SongText s={s} extra={s.album} /></div>
               <small className="muted">{s.duration}</small>
-              <CopyButton text={s.artist ? `${s.title} - ${s.artist}` : s.title} size={14} />
+              <SongCopy s={s} />
               <LikeButton id={s.videoId} />
               <DownloadButton id={s.videoId} />
             </motion.div>
@@ -83,8 +83,8 @@ function Feed() {
               return (
                 <motion.div key={i} className="feed-card" whileHover={{ y: -4 }} onClick={() => playItem(it)}>
                   <div className="cover">{th ? <img loading="lazy" decoding="async" src={th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
-                  <b>{title}</b>
-                  <small>{sub}</small>
+                  <b><Rom text={title} /></b>
+                  <small><Rom text={sub} /></small>
                 </motion.div>
               );
             })}

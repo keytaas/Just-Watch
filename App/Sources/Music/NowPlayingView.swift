@@ -19,8 +19,12 @@ struct NowPlayingView: View {
                     .animation(.spring(duration: 0.4), value: player.isPlaying)
 
                 VStack(spacing: 4) {
-                    Text(item.title).font(.title2.bold()).lineLimit(1)
-                    Text(item.artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.title.romaji).font(.title2.bold()).lineLimit(1)
+                        .contextMenu { CopyNameButtons(title: item.title, artist: item.artist) }
+                    Text(item.artist.romaji).font(.title3).foregroundStyle(.secondary).lineLimit(1)
+                    if item.title.romaji != item.title {
+                        Text(item.title).font(.footnote).foregroundStyle(.secondary.opacity(0.8)).lineLimit(1)
+                    }
                     QualityBadge()
                 }
                 .padding(.horizontal)

@@ -110,12 +110,24 @@ export async function copyText(text: string) {
   }
 }
 
-export function CopyButton({ text, size = 15, label }: { text: string; size?: number; label?: string }) {
+/** Botón «Copiar nombre». Con `alt` (p. ej. el título original en japonés) deja elegir cuál copiar. */
+export function CopyButton({ text, size = 15, label, alt }: { text: string; size?: number; label?: string; alt?: string }) {
   const [ok, setOk] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const copy = (t: string) => copyText(t).then(() => { setOk(true); setMenu(false); setTimeout(() => setOk(false), 1200); });
+  const two = !!alt && alt !== text;
   return (
-    <button className="icon-btn copy-btn" title="Copiar nombre" onClick={(e) => { e.stopPropagation(); copyText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1200); }); }}>
-      {ok ? <Check size={size} /> : <Copy size={size} />}{label && <span style={{ marginLeft: 6 }}>{ok ? "Copiado" : label}</span>}
-    </button>
+    <span className="copy-wrap" onMouseLeave={() => setMenu(false)}>
+      <button className="icon-btn copy-btn" title="Copiar nombre" onClick={(e) => { e.stopPropagation(); two ? setMenu((v) => !v) : copy(text); }}>
+        {ok ? <Check size={size} /> : <Copy size={size} />}{label && <span style={{ marginLeft: 6 }}>{ok ? "Copiado" : label}</span>}
+      </button>
+      {two && menu && (
+        <span className="copy-menu" onClick={(e) => e.stopPropagation()}>
+          <button onClick={() => copy(text)}><b>Romaji</b><small>{text}</small></button>
+          <button onClick={() => copy(alt!)}><b>Original</b><small>{alt}</small></button>
+        </span>
+      )}
+    </span>
   );
 }
 

@@ -2,7 +2,9 @@ import { motion } from "framer-motion";
 import { Check, Download, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { errText, toast } from "../lib/ui";
-import { rate, sendToMaster } from "../lib/ytmusic";
+import { rate, sendToMaster, type Song } from "../lib/ytmusic";
+import { useRomaji } from "../lib/romaji";
+import { CopyButton } from "./common";
 
 export const likedIds = new Set<string>();
 
@@ -53,3 +55,30 @@ export function DownloadButton({ id }: { id: string }) {
   );
 }
 
+
+/** Texto en romaji si lleva japonés (el original queda en el tooltip). */
+export function Rom({ text }: { text?: string }) {
+  const r = useRomaji(text);
+  return <span title={r && r !== text ? text : undefined}>{r ?? text}</span>;
+}
+
+/** Título y artista de una canción en romaji, con el título original pequeño debajo. */
+export function SongText({ s, extra }: { s: Song; extra?: string }) {
+  const t = useRomaji(s.title);
+  const a = useRomaji(s.artist);
+  const orig = t && t !== s.title ? s.title : null;
+  return (
+    <>
+      <b title={orig ?? undefined}>{t ?? s.title}</b>
+      <small>{[a ?? s.artist, extra].filter(Boolean).join(" · ")}{orig && <span className="orig-name"> · {orig}</span>}</small>
+    </>
+  );
+}
+
+/** «Copiar nombre» de una canción: romaji u original. */
+export function SongCopy({ s, size = 14 }: { s: Song; size?: number }) {
+  const t = useRomaji(s.title) ?? s.title;
+  const a = useRomaji(s.artist) ?? s.artist;
+  const join = (x: string, y?: string) => (y ? `${x} - ${y}` : x);
+  return <CopyButton text={join(t, a)} alt={join(s.title, s.artist)} size={size} />;
+}

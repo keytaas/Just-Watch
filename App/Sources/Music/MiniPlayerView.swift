@@ -9,8 +9,8 @@ struct MiniPlayerView: View {
             HStack(spacing: 12) {
                 ArtworkView(item: item).frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(item.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.title.romaji).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(item.artist.romaji).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
                 Button { player.togglePlayPause() } label: {
