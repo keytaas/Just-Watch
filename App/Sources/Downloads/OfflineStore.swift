@@ -26,6 +26,8 @@ final class OfflineStore {
         var pages: Int = 0
         var bytes: Int64 = 0
         var date = Date()
+        /// Ya visto o leído entero (en el reproductor o el lector de aquí).
+        var seen: Bool?
     }
 
     struct Series: Codable, Identifiable, Hashable {
@@ -53,6 +55,10 @@ final class OfflineStore {
     }
 
     private(set) var series: [Series] = []
+    /// Borrar cada episodio o capítulo al terminar de verlo o leerlo aquí.
+    var autoDeleteSeen: Bool = UserDefaults.standard.bool(forKey: "offline.autoDeleteSeen") {
+        didSet { UserDefaults.standard.set(autoDeleteSeen, forKey: "offline.autoDeleteSeen") }
+    }
 
     nonisolated static var root: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -135,6 +141,22 @@ final class OfflineStore {
     }
 
     var totalBytes: Int64 { series.reduce(0) { $0 + $1.bytes } }
+    var seenBytes: Int64 { series.reduce(0) { $0 + $1.items.filter { $0.seen == true }.reduce(0) { $0 + $1.bytes } } }
+
+    /// Marca como visto o leído; con «Borrar al terminar», lo borra.
+    func finished(_ item: Item, in key: String) {
+        guard let i = series.firstIndex(where: { $0.key == key }),
+              let j = series[i].items.firstIndex(where: { $0.path == item.path }) else { return }
+        if autoDeleteSeen { remove(series[i].items[j], from: series[i]); return }
+        guard series[i].items[j].seen != true else { return }
+        series[i].items[j].seen = true
+        save()
+    }
+
+    /// Borra todo lo ya visto o leído.
+    func removeSeen() {
+        for s in series { for item in s.items where item.seen == true { if let cur = series.first(where: { $0.key == s.key }) { remove(item, from: cur) } } }
+    }
 
     nonisolated static func size(of url: URL) -> Int64 {
         let fm = FileManager.default
@@ -151,7 +173,7 @@ final class OfflineStore {
 /// «Descargados»: lo guardado en el iPhone, para leer o ver sin internet.
 struct OfflineLibraryScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var store = OfflineStore.shared
+    @Bindable private var store = OfflineStore.shared
 
     private var visible: [OfflineStore.Series] {
         store.series.filter { !$0.adult || (model.showAdult && !(model.lockAdult && !model.adultUnlocked)) }
@@ -183,6 +205,16 @@ struct OfflineLibraryScreen: View {
                 } footer: {
                     Text("Ocupa \(ByteCountFormatter.string(fromByteCount: store.totalBytes, countStyle: .file)) en este iPhone.")
                 }
+                Section {
+                    Toggle("Borrar al terminar de ver o leer", isOn: $store.autoDeleteSeen)
+                    if store.seenBytes > 0 {
+                        Button(role: .destructive) { withAnimation { store.removeSeen() } } label: {
+                            Label("Borrar lo ya visto o leído (\(ByteCountFormatter.string(fromByteCount: store.seenBytes, countStyle: .file)))", systemImage: "trash")
+                        }
+                    }
+                } footer: {
+                    Text("Cuenta como terminado un episodio visto al 90 % o un capítulo leído hasta la última página, aquí en Descargados.")
+                }
             }
         }
         .navigationTitle("Descargados")
@@ -208,7 +240,7 @@ struct OfflineSeriesScreen: View {
     let key: String
     @State private var store = OfflineStore.shared
     @State private var reading: OfflineStore.Item?
-    @State private var playing: URL?
+    @State private var playing: OfflineStore.Item?
 
     private var series: OfflineStore.Series? { store.series.first { $0.key == key } }
 
@@ -217,10 +249,11 @@ struct OfflineSeriesScreen: View {
             if let s = series {
                 ForEach(s.items) { item in
                     Button {
-                        if item.isVideo { playing = store.url(item, in: s) } else { reading = item }
+                        if item.isVideo { playing = item } else { reading = item }
                     } label: {
                         HStack {
-                            Image(systemName: item.isVideo ? "play.circle.fill" : "book.fill").foregroundStyle(Theme.accent)
+                            Image(systemName: item.seen == true ? "checkmark.circle.fill" : item.isVideo ? "play.circle.fill" : "book.fill")
+                                .foregroundStyle(item.seen == true ? Color.secondary : Theme.accent)
                             VStack(alignment: .leading) {
                                 Text(item.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                                 Text(item.isVideo ? ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file)
@@ -235,10 +268,12 @@ struct OfflineSeriesScreen: View {
         }
         .navigationTitle(series?.title ?? "")
         .fullScreenCover(item: $reading) { item in
-            if let s = series { OfflineReader(title: s.title, chapter: item.name, pages: store.pages(item, in: s)) }
+            if let s = series {
+                OfflineReader(title: s.title, chapter: item.name, pages: store.pages(item, in: s)) { store.finished(item, in: key) }
+            }
         }
-        .fullScreenCover(isPresented: Binding(get: { playing != nil }, set: { if !$0 { playing = nil } })) {
-            if let playing { OfflinePlayer(url: playing) }
+        .fullScreenCover(item: $playing) { item in
+            if let s = series { OfflinePlayer(url: store.url(item, in: s)) { store.finished(item, in: key) } }
         }
     }
 }
@@ -248,7 +283,9 @@ struct OfflineReader: View {
     let title: String
     let chapter: String
     let pages: [URL]
+    var onFinish: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @State private var done = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -256,6 +293,8 @@ struct OfflineReader: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(pages, id: \.self) { OfflinePage(url: $0) }
+                    // Llegar al final cuenta como leído (se apunta al cerrar).
+                    Color.clear.frame(height: 1).onAppear { if !pages.isEmpty { done = true } }
                 }
             }
             HStack {
@@ -272,6 +311,7 @@ struct OfflineReader: View {
             .padding()
         }
         .preferredColorScheme(.dark)
+        .onDisappear { if done { onFinish() } }
     }
 }
 
@@ -302,8 +342,11 @@ private struct OfflinePage: View {
 /// Reproductor de un vídeo guardado en el iPhone.
 struct OfflinePlayer: View {
     let url: URL
+    var onFinish: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
+    @State private var done = false
+    @State private var observer: Any?
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
@@ -316,8 +359,16 @@ struct OfflinePlayer: View {
         .onAppear {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             let p = AVPlayer(url: url); player = p; p.play()
+            observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1), queue: .main) { t in
+                let d = p.currentItem?.duration.seconds ?? 0
+                if d.isFinite, d > 0, t.seconds / d >= 0.9 { MainActor.assumeIsolated { done = true } }
+            }
         }
-        .onDisappear { player?.pause() }
+        .onDisappear {
+            player?.pause()
+            if let observer { player?.removeTimeObserver(observer) }
+            if done { onFinish() }
+        }
     }
 }
 

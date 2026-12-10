@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, FolderOpen, Play, RefreshCw, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { BookOpen, Check, FolderOpen, Play, RefreshCw, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { DestSwitch, Empty, PageWrap, Spinner, Tabs } from "../components/common";
-import { fileUrl, offline, offlinePages, removeOffline, type OffItem, type OffSeries } from "../lib/offline";
+import { DestSwitch, Empty, PageWrap, Spinner, Switch, Tabs } from "../components/common";
+import { fileUrl, markSeen, offline, offlinePages, removeOffline, removeSeen, seenBytes, type OffItem, type OffSeries } from "../lib/offline";
 import { cancelDownload, downloads, fmtBytes, jellyfinScan, type Stage } from "../lib/native";
 import { settings } from "../lib/store";
 import { errText, go, play, toast, ui } from "../lib/ui";
@@ -89,6 +89,7 @@ export function DownloadsPage() {
 /** Lo guardado en este equipo: leer o ver sin internet. */
 function OfflineList({ series }: { series: OffSeries[] }) {
   const s = settings.use();
+  const off = offline.use();
   const [open, setOpen] = useState<string | null>(null);
   const visible = series.filter((x) => !x.adult || s.showH);
   if (!visible.length) {
@@ -102,8 +103,18 @@ function OfflineList({ series }: { series: OffSeries[] }) {
     if (it.video) play({ url: fileUrl(it.path), title: x.title, subtitle: it.name, key: `off:${it.path}` });
     else ui.set({ overlay: { kind: "offreader", title: x.title, chapter: it.name, path: it.path } });
   };
+  const seen = seenBytes(visible);
   return (
     <div className="off-grid">
+      <div className="toggle-row" style={{ marginBottom: 6 }}>
+        <div>Borrar al terminar de ver o leer<small>Episodios vistos al 90 % y capítulos leídos hasta la última página, aquí en Descargados</small></div>
+        <Switch on={!!off.autoDelete} onChange={(v) => offline.set({ autoDelete: v })} />
+      </div>
+      {seen > 0 && (
+        <button className="btn danger" style={{ justifySelf: "start", marginBottom: 6 }} onClick={() => removeSeen().then(() => toast("Borrado lo ya visto o leído", "ok"))}>
+          <Trash2 size={15} /> Borrar lo ya visto o leído ({fmtBytes(seen)})
+        </button>
+      )}
       {visible.map((x) => {
         const bytes = x.items.reduce((n, i) => n + (i.bytes ?? 0), 0);
         return (
@@ -120,7 +131,7 @@ function OfflineList({ series }: { series: OffSeries[] }) {
               <div className="off-items episodes">
                 {x.items.map((it) => (
                   <div key={it.path} className="episode" onClick={() => openItem(x, it)}>
-                    <div className="num">{it.video ? <Play size={14} /> : <BookOpen size={14} />}</div>
+                    <div className="num" style={it.seen ? { opacity: 0.5 } : undefined}>{it.seen ? <Check size={14} /> : it.video ? <Play size={14} /> : <BookOpen size={14} />}</div>
                     <div className="t"><div>{it.name}</div><small>{it.video ? fmtBytes(it.bytes ?? 0) : `${it.pages ?? 0} páginas · ${fmtBytes(it.bytes ?? 0)}`}</small></div>
                     <button className="icon-btn" title="Borrar" onClick={(e) => { e.stopPropagation(); removeOffline(x, it); }}><Trash2 size={15} /></button>
                   </div>
@@ -154,7 +165,21 @@ export function OfflineReader({ title, chapter, path }: { title: string; chapter
       {!pages && !err && <Spinner label="Abriendo…" />}
       <div className="reader">
         {pages?.map((p) => <img key={p} src={fileUrl(p)} alt="" loading="lazy" decoding="async" />)}
+        {!!pages?.length && <EndMark onSeen={() => markSeen(path)} />}
       </div>
     </motion.div>
   );
+}
+
+/** Marca de final del capítulo: al verla, cuenta como leído. */
+function EndMark({ onSeen }: { onSeen: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { onSeen(); io.disconnect(); } });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return <div ref={ref} style={{ height: 1 }} />;
 }

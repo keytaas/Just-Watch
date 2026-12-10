@@ -1,15 +1,17 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createStore } from "./store";
+import { createStore, library } from "./store";
+import { ui } from "./ui";
 
 /** Destino de una descarga: la carpeta Importar del servidor o este equipo («Descargados», para ver sin internet). */
 export type DownloadDest = "server" | "device";
 
-export interface OffItem { name: string; path: string; video: boolean; pages?: number; bytes?: number; date: number }
+export interface OffItem { name: string; path: string; video: boolean; pages?: number; bytes?: number; date: number; seen?: boolean }
 export interface OffSeries { key: string; title: string; source: string; manga: boolean; adult: boolean; dir: string; items: OffItem[] }
 export interface OffTarget { title: string; source: string; manga: boolean; adult: boolean; name: string }
 
-export const offline = createStore<{ series: OffSeries[] }>("jw.offline", { series: [] });
+/** autoDelete: borrar cada episodio o capítulo al terminarlo (cuando se cierra el reproductor o el lector). */
+export const offline = createStore<{ series: OffSeries[]; autoDelete?: boolean }>("jw.offline", { series: [] });
 
 const clean = (s: string) => s.replace(/[<>:"/\\|?*]/g, " ").replace(/\s+/g, " ").trim();
 export const offKey = (t: { source: string; title: string }) => clean(`${t.source} - ${t.title}`);
@@ -57,3 +59,38 @@ export async function removeOffline(s: OffSeries, item?: OffItem) {
 }
 
 export const destLabel = (d: DownloadDest) => (d === "server" ? "al servidor" : "a este equipo");
+
+/** Marca como visto o leído (episodio al 90 %, capítulo hasta la última página). */
+export function markSeen(path: string) {
+  const st = offline.get();
+  if (!st.series.some((x) => x.items.some((i) => i.path === path && !i.seen))) return;
+  offline.set({ series: st.series.map((x) => ({ ...x, items: x.items.map((i) => (i.path === path ? { ...i, seen: true } : i)) })) });
+}
+
+export const seenBytes = (series: OffSeries[]) => series.reduce((n, x) => n + x.items.filter((i) => i.seen).reduce((m, i) => m + (i.bytes ?? 0), 0), 0);
+
+/** Borra todo lo ya visto o leído. */
+export async function removeSeen() {
+  for (const x of offline.get().series) {
+    for (const it of x.items.filter((i) => i.seen)) {
+      const cur = offline.get().series.find((y) => y.key === x.key);
+      if (cur) await removeOffline(cur, it);
+    }
+  }
+}
+
+// Episodios de Descargados vistos al 90 % (el reproductor los apunta en el historial como «off:<ruta>»).
+library.subscribe(() => {
+  for (const h of library.get().history) {
+    if (h.key.startsWith("off:") && h.duration > 0 && h.position / h.duration >= 0.9) markSeen(h.key.slice(4));
+  }
+});
+
+// «Borrar al terminar»: al cerrar el reproductor o el lector, se borra lo ya terminado.
+let busyView = false;
+ui.subscribe(() => {
+  const u = ui.get();
+  const now = !!u.player || !!u.overlay;
+  if (busyView && !now && offline.get().autoDelete) void removeSeen();
+  busyView = now;
+});
