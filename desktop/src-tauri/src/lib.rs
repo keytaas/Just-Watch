@@ -29,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(downloads::Downloads::default())
         .setup(|app| {
             let (port, key) = tauri::async_runtime::block_on(proxy::start());
@@ -45,6 +46,10 @@ pub fn run() {
             downloads::jellyfin_test,
             downloads::jellyfin_scan,
             downloads::check_folder,
+            downloads::offline_dir,
+            downloads::offline_list,
+            downloads::offline_remove,
+            downloads::offline_size,
             ytmusic::ytm_login,
             ytmusic::ytm_logout,
             ytmusic::ytm_logged_in,

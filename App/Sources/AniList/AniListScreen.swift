@@ -9,7 +9,7 @@ struct AniListScreen: View {
     @State private var list: [AniList.Entry]?
     @State private var error: String?
 
-    private let statuses = [("CURRENT", "Viendo"), ("PLANNING", "Pendiente"), ("COMPLETED", "Completado"), ("PAUSED", "En pausa")]
+    private let statuses = [("CURRENT", "Viendo"), ("PLANNING", "Pendiente"), ("COMPLETED", "Completado"), ("PAUSED", "En pausa"), ("CAL", "Calendario")]
 
     var body: some View {
         ScrollView {
@@ -26,7 +26,9 @@ struct AniListScreen: View {
                     .pickerStyle(.segmented)
                     .padding(.horizontal)
                     if let error { Text(error).font(.footnote).foregroundStyle(.orange).padding(.horizontal) }
-                    if let list {
+                    if status == "CAL" {
+                        AiringCalendarView()
+                    } else if let list {
                         if list.isEmpty {
                             EmptyStateView(icon: "tray", title: "Lista vacía", message: "No hay nada en este estado.").padding(.top, 30)
                         } else {
@@ -50,7 +52,7 @@ struct AniListScreen: View {
             do { me = try await al.profile() } catch { self.error = error.localizedDescription }
         }
         .task(id: "\(status):\(me?.id ?? 0)") {
-            guard let me else { return }
+            guard let me, status != "CAL" else { return }
             list = nil
             do { list = try await al.myList(user: me.id, status: status) } catch { self.error = error.localizedDescription; list = [] }
         }

@@ -1,7 +1,8 @@
 import { categoryOf, extStore } from "../mangayomi/runtime";
 import { root, type Item, type Kind } from "./catalog";
 import { extRef, favToRef } from "./lists";
-import { jfForget, jfLogin, jfPlayUrl, jfRebase, jfSyncLoad, jfSyncSave } from "./moresources";
+import { isRejected, tokenFlags } from "./anilist";
+import { jfAniSyncToken, jfForget, jfLogin, jfPlayUrl, jfRebase, jfSyncLoad, jfSyncSave } from "./moresources";
 import { createStore, library, settings, type FavEntry, type PlayRequest, type SourceConfig, type WatchEntry } from "./store";
 import { errText, ui } from "./ui";
 
@@ -83,7 +84,15 @@ interface Doc {
 const empty = (): Doc => ({ v: 1, p: {}, f: {} });
 const newer = (a?: Doc["al"], b?: Doc["al"]) => (!a ? b : !b ? a : a.at >= b.at ? a : b);
 
-export const syncState = createStore<{ enabled: boolean; journal: Doc; skew: number; last: number; error: string }>("jw.sync", {
+/** Por qué no llegó la sesión de AniList (se enseña en Ajustes › AniList y +18). */
+const AL_WHY = {
+  none: "Ni el otro equipo ni el plugin Ani-Sync de Jellyfin tienen una sesión de AniList para este usuario.",
+  noplugin: "El plugin Ani-Sync no está en su Jellyfin y el otro equipo aún no ha iniciado sesión en AniList.",
+  noadmin: "Su usuario de Jellyfin no es administrador, así que no se puede leer la sesión del plugin Ani-Sync.",
+};
+
+export const syncState = createStore<{ enabled: boolean; journal: Doc; skew: number; last: number; error: string; alNote: string }>("jw.sync", {
+  alNote: "",
   enabled: true,
   journal: empty(),
   skew: 0,
@@ -353,7 +362,7 @@ async function apply(doc: Doc, local: Map<string, Synced>) {
   applying = true;
   try {
     library.set({ history: [...hist.values()].sort((a, b) => b.updated - a.updated).slice(0, 60), favorites: favs });
-    syncState.set({ journal: prune({ v: 1, p: jp, f: jf }, 500) });
+    syncState.set({ journal: prune({ v: 1, p: jp, f: jf, al: j.al }, 500) });
   } finally {
     applying = false;
     lastLib = library.get();
@@ -402,12 +411,26 @@ export async function syncNow(manual = false) {
     const merged = merge(neutral(syncState.get().journal, srcOf), theirs);
     if (canon(merged) !== canon(theirs)) await jfSyncSave(home.jf, JSON.stringify(merged));
     await apply(merged, local);
-    // Sesión de AniList: si la del otro equipo es más nueva, se usa aquí.
+    // Sesión de AniList: la más nueva de los dos equipos es la que vale aquí.
     const mine = syncState.get().journal.al;
-    if (merged.al && (!mine || merged.al.at > mine.at)) {
-      setJournal((j) => { j.al = merged.al; });
-      if (settings.get().anilistToken !== merged.al.t) { applyingToken = true; settings.set({ anilistToken: merged.al.t }); applyingToken = false; }
+    const al = merged.al;
+    if (al && (!mine || al.at >= mine.at)) {
+      if (!mine || mine.at !== al.at || mine.t !== al.t) setJournal((j) => { j.al = al; });
+      if (settings.get().anilistToken !== al.t && !isRejected(al.t)) {
+        applyingToken = true;
+        try { settings.set({ anilistToken: al.t }); } finally { applyingToken = false; }
+      }
     }
+    // Ningún equipo tiene sesión: se toma la del plugin Ani-Sync de Jellyfin, si la hay.
+    if (!settings.get().anilistToken && !al?.t) {
+      try {
+        const r = await jfAniSyncToken(home.jf);
+        if (r.token && !isRejected(r.token)) { settings.set({ anilistToken: r.token }); syncState.set({ alNote: "" }); }   // también la lleva al otro equipo
+        else syncState.set({ alNote: AL_WHY[r.why ?? "none"] });
+      } catch (e) {
+        syncState.set({ alNote: `No se pudo leer la sesión de Jellyfin: ${errText(e)}` });
+      }
+    } else if (syncState.get().alNote) syncState.set({ alNote: "" });
     syncState.set({ last: Date.now(), error: "" });
   } catch (e) {
     jfForget(home.jf);
@@ -482,7 +505,7 @@ export function startSync() {
     const tok = settings.get().anilistToken;
     if (tok === lastToken) return;
     lastToken = tok;
-    if (applyingToken) return;
+    if (applyingToken || tokenFlags.silent) return;
     setJournal((j) => { j.al = { t: tok, at: now() }; });
     schedule(2000);
   });

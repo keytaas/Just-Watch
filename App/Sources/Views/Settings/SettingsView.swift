@@ -14,13 +14,16 @@ struct SettingsView: View {
                     }
                     NavigationLink { DownloadSettings() } label: {
                         HStack {
-                            row("Descargas", "arrow.down.circle.fill", "A su PC y ahorro de datos")
+                            row("Descargas y datos", "arrow.down.circle.fill", "Descargas y ahorro de datos")
                             if DownloadManager.shared.active > 0 {
                                 Text("\(DownloadManager.shared.active)").font(.caption.bold())
                                     .padding(.horizontal, 8).padding(.vertical, 2)
                                     .background(Theme.accent, in: Capsule())
                             }
                         }
+                    }
+                    NavigationLink { PlayerSettings() } label: {
+                        row("Reproductor", "captions.bubble.fill", "Subtítulos y audio preferidos")
                     }
                     NavigationLink { JellyfinSettings() } label: {
                         row("Jellyfin", "externaldrive.connected.to.line.below.fill", "Servidor, biblioteca y sincronización con el PC")
@@ -83,7 +86,7 @@ struct SettingsView: View {
     }
 }
 
-private extension View {
+extension View {
     func settingsStyle(_ title: String) -> some View {
         scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())
@@ -163,12 +166,14 @@ private struct DownloadSettings: View {
                 Text("Carpeta de destino, cola y descargas en curso.")
             }
             Section {
-                Toggle("Ahorrar datos también en Wi-Fi", isOn: $saver.always)
-                LabeledContent("Ahora", value: saver.isOn ? (saver.always ? "Activo" : "Activo · datos móviles") : "Apagado")
+                Picker("Ahorro de datos", selection: $saver.mode) {
+                    ForEach(DataSaver.Mode.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledContent("Ahora", value: saver.isOn ? (saver.mode == .on ? "Activo" : "Activo · datos móviles") : (saver.mode == .auto ? "Apagado · Wi-Fi" : "Apagado"))
             } header: {
                 Text("Ahorro de datos")
             } footer: {
-                Text("Se enciende solo con datos móviles o con «Datos reducidos» de iOS. Con él: vídeo a unos 480p, música en calidad baja, manga ligero, portadas más pequeñas y sin precargar la siguiente canción. Las descargas a su PC no cambian.")
+                Text("Uno solo para toda la app. En automático se enciende con datos móviles o con «Datos reducidos» de iOS. Con él: vídeo a unos 480p, música en calidad baja, manga ligero, portadas más pequeñas y sin precargar la siguiente canción. Las descargas no cambian: siempre en calidad completa.")
             }
         }
         .settingsStyle("Descargas")
@@ -252,7 +257,7 @@ private struct MangaSettings: View {
                 Picker("Idioma", selection: $model.mangaLanguage) {
                     ForEach(MangaLanguage.allCases) { Text($0.title).tag($0) }
                 }
-                Toggle("Ahorro de datos (imágenes más ligeras)", isOn: $model.mangaDataSaver)
+                LabeledContent("Ahorro de datos", value: "En Ajustes › Descargas y datos")
                 if !model.readChapters.isEmpty || !model.mangaProgress.isEmpty {
                     Button("Borrar historial de lectura", role: .destructive) {
                         withAnimation { model.readChapters = []; model.mangaProgress = [] }

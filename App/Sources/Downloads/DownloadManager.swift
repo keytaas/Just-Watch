@@ -23,6 +23,8 @@ final class DownloadManager: NSObject {
         var exactName = false
         var meta: SeriesMeta? = nil
         var metaFolder: String? = nil
+        /// Si va al propio iPhone (Descargados) en vez de al servidor.
+        var offline: OfflineStore.Target? = nil
         var received: Int64 = 0
         var total: Int64 = 0
         var stage: Stage = .downloading
@@ -134,7 +136,8 @@ final class DownloadManager: NSObject {
     }
 
     /// Descarga con el formato de JustSet. `episode` es el nombre del capítulo (para series y anime).
-    func downloadJustSet(url: URL, kind: JustSet, episode: String? = nil, meta: SeriesMeta, headers: [String: String] = [:]) throws {
+    func downloadJustSet(url: URL, kind: JustSet, episode: String? = nil, meta: SeriesMeta, headers: [String: String] = [:],
+                         dest: DownloadDest = .server, source: String = "Just-Play") throws {
         var ext = url.pathExtension.lowercased()
         if !["mp4", "mkv"].contains(ext) { ext = "mp4" }
         let file: String
@@ -150,8 +153,21 @@ final class DownloadManager: NSObject {
             file = "\(Self.safeName(t)).\(ext)"
             title = t
         }
+        var offline: OfflineStore.Target?
+        if dest == .device {
+            let adult: Bool
+            let series: String
+            switch kind {
+            case .anime(let s, let a, _): series = s; adult = a
+            case .series(let s, _): series = s; adult = false
+            case .movie(let t): series = t; adult = false
+            case .jav(let t): series = t; adult = true
+            }
+            offline = .init(title: series, source: source, isManga: false, adult: adult,
+                            itemName: (file as NSString).deletingPathExtension, cover: meta.imageUrl, coverHeaders: meta.imageHeaders)
+        }
         try start(url: url, title: title, fileName: file, subfolder: kind.folder, metaFolder: kind.metaFolder,
-                  exactName: true, meta: meta, headers: headers)
+                  exactName: true, meta: meta, headers: headers, offline: offline)
     }
 
     // MARK: Manga
@@ -164,8 +180,13 @@ final class DownloadManager: NSObject {
     }
 
     /// Descarga un capítulo de manga como .cbz en JustWatch/Manga/<Fuente>/<Título>/<Capítulo>.cbz.
-    func downloadMangaChapter(source: String, adult: Bool, title: String, chapter: String, meta: SeriesMeta,
+    func downloadMangaChapter(source: String, adult: Bool, title: String, chapter: String, meta: SeriesMeta, dest: DownloadDest = .server,
                               pages: @escaping @Sendable () async throws -> [(URL, [String: String])]) throws {
+        if dest == .device {
+            downloadMangaChapterToDevice(.init(title: title, source: source, isManga: true, adult: adult, itemName: chapter,
+                                               cover: meta.imageUrl, coverHeaders: meta.imageHeaders), pages: pages)
+            return
+        }
         _ = try resolveFolder()
         let folder = "JustWatch/Manga/\(Self.mangaSource(source, adult: adult))/\(Self.safeName(title))"
         let job = Job(title: "\(title) · \(chapter)", fileName: Self.safeName(chapter) + ".cbz", subfolder: folder,
@@ -200,6 +221,47 @@ final class DownloadManager: NSObject {
         }
     }
 
+    /// Capítulo al propio iPhone: una carpeta de imágenes en Descargados, para leer sin internet.
+    private func downloadMangaChapterToDevice(_ t: OfflineStore.Target, pages: @escaping @Sendable () async throws -> [(URL, [String: String])]) {
+        var job = Job(title: "\(t.title) · \(t.itemName)", fileName: Self.safeName(t.itemName) + ".cbz", subfolder: nil)
+        job.offline = t
+        jobs.insert(job, at: 0)
+        let id = job.id
+        Task {
+            let dir = OfflineStore.folder(for: t.key).appendingPathComponent(Self.safeName(t.itemName), isDirectory: true)
+            let part = dir.deletingLastPathComponent().appendingPathComponent("." + dir.lastPathComponent + ".part", isDirectory: true)
+            do {
+                let list = try await pages()
+                guard !list.isEmpty else { throw err("El capítulo no tiene páginas.") }
+                self.update(id) { $0.total = Int64(list.count) }
+                let fm = FileManager.default
+                try? fm.removeItem(at: part)
+                try fm.createDirectory(at: part, withIntermediateDirectories: true)
+                var bytes: Int64 = 0
+                for (i, page) in list.enumerated() {
+                    if self.jobs.first(where: { $0.id == id })?.stage == .cancelled { try? fm.removeItem(at: part); return }
+                    var req = URLRequest(url: page.0)
+                    page.1.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    let code = (resp as? HTTPURLResponse)?.statusCode ?? 200
+                    guard (200..<300).contains(code) else { throw self.err("La página \(i + 1) respondió \(code).") }
+                    var ext = page.0.pathExtension.lowercased()
+                    if !["jpg", "jpeg", "png", "webp", "gif", "avif"].contains(ext) { ext = "jpg" }
+                    try data.write(to: part.appendingPathComponent(String(format: "%03d.%@", i + 1, ext)))
+                    bytes += Int64(data.count)
+                    self.update(id) { $0.received = Int64(i + 1) }
+                }
+                try? fm.removeItem(at: dir)
+                try fm.moveItem(at: part, to: dir)
+                OfflineStore.shared.add(t, path: dir.lastPathComponent, isVideo: false, pages: list.count, bytes: bytes)
+                self.update(id) { $0.stage = .done }
+            } catch {
+                try? FileManager.default.removeItem(at: part)
+                self.update(id) { $0.stage = .failed(error.localizedDescription) }
+            }
+        }
+    }
+
     // MARK: Descargar
 
     /// Empieza una descarga. `subfolder` p. ej. "Anime/Frieren" o "Películas/Dune".
@@ -209,14 +271,15 @@ final class DownloadManager: NSObject {
         try start(url: url, title: title, fileName: Self.fileName(title: title, url: url), subfolder: subfolder, metaFolder: nil, exactName: false, meta: nil, headers: headers)
     }
 
-    private func start(url: URL, title: String, fileName: String, subfolder: String?, metaFolder: String?, exactName: Bool, meta: SeriesMeta?, headers: [String: String]) throws {
-        _ = try resolveFolder()
+    private func start(url: URL, title: String, fileName: String, subfolder: String?, metaFolder: String?, exactName: Bool, meta: SeriesMeta?, headers: [String: String], offline: OfflineStore.Target? = nil) throws {
+        if offline == nil { _ = try resolveFolder() }
         if url.scheme == "stremio" { throw err("Elija primero un stream para poder descargarlo.") }
         var req = URLRequest(url: url)
         headers.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
         var job = Job(title: title, fileName: fileName, subfolder: subfolder.map(Self.safeName2), exactName: exactName, meta: meta, metaFolder: metaFolder.map(Self.safeName2))
         job.url = url
         job.headers = headers
+        job.offline = offline
         jobs.insert(job, at: 0)
         // HLS (.m3u8): se bajan los trozos y se unen en un archivo.
         if HLSDownloader.looksLikeHLS(url) {
@@ -302,6 +365,21 @@ final class DownloadManager: NSObject {
     /// Copia el archivo terminado a la carpeta de su PC (nombre oculto .part y renombrar) y escribe la ficha.
     private func deliver(_ job: Job, tempFile: URL) {
         let id = job.id
+        if let t = job.offline {
+            // Al propio iPhone: se mueve a Descargados.
+            do {
+                let dir = OfflineStore.folder(for: t.key)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let target = dir.appendingPathComponent(job.fileName)
+                try? FileManager.default.removeItem(at: target)
+                try FileManager.default.moveItem(at: tempFile, to: target)
+                OfflineStore.shared.add(t, path: job.fileName, isVideo: true, pages: 0, bytes: OfflineStore.size(of: target))
+                update(id) { $0.stage = .done }
+            } catch {
+                update(id) { $0.stage = .failed(error.localizedDescription) }
+            }
+            return
+        }
         update(id) { $0.stage = .copying }
         Task.detached(priority: .utility) {
             do {
@@ -447,6 +525,11 @@ struct DownloadsScreen: View {
             } footer: {
                 Text("Primero, en la app Archivos: ⋯ › Conectarse al servidor › smb://192.168.1.10 (o la IP de su PC) e inicie sesión. Luego elija aquí su carpeta de importación. Lo que descargue irá ahí y Jellyfin lo organizará; si tiene Jellyfin añadido como fuente, se le avisa para que lo escanee.")
             }
+            Section {
+                NavigationLink { OfflineLibraryScreen() } label: {
+                    Label("Descargados en este iPhone", systemImage: "iphone")
+                }
+            }
             Section("Descargas") {
                 if dm.jobs.isEmpty {
                     Text("Use el botón de descarga en cualquier ficha.").foregroundStyle(.secondary)
@@ -470,7 +553,7 @@ struct DownloadsScreen: View {
                             Text(job.fileName.hasSuffix(".cbz") ? "Página \(job.received) de \(job.total)" : job.hls ? (job.total > 0 ? "Trozo \(job.received) de \(job.total)" : "Leyendo la lista HLS…") : job.total > 0 ? "\(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) de \(ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file))" : "Descargando…")
                                 .font(.caption).foregroundStyle(.secondary)
                         case .copying: Text("Copiando a su PC…").font(.caption).foregroundStyle(.secondary)
-                        case .done: Text("En el PC\(job.subfolder.map { " · \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary)
+                        case .done: Text(job.offline != nil ? "En este iPhone · Descargados" : "En el PC\(job.subfolder.map { " · \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary)
                         case .failed(let m): Text(m).font(.caption).foregroundStyle(.orange)
                         case .cancelled: Text("Cancelada").font(.caption).foregroundStyle(.secondary)
                         }
@@ -503,20 +586,31 @@ struct DownloadButton: View {
     var compact = false
     @State private var message: String?
 
+    private func run(_ dest: DownloadDest) {
+        guard let url else { return }
+        do {
+            if let justSet {
+                try DownloadManager.shared.downloadJustSet(url: url, kind: justSet, episode: episodeName,
+                                                           meta: meta ?? .init(name: title), headers: headers, dest: dest)
+            } else {
+                try DownloadManager.shared.download(url: url, title: title, subfolder: subfolder, headers: headers)
+            }
+            message = "Descargando «\(title)» \(dest.sentNotice). Lo puede seguir en Ajustes › Descargas."
+        } catch { message = error.localizedDescription }
+    }
+
     var body: some View {
-        Button {
-            guard let url else { return }
-            do {
-                if let justSet {
-                    try DownloadManager.shared.downloadJustSet(url: url, kind: justSet, episode: episodeName,
-                                                               meta: meta ?? .init(name: title), headers: headers)
-                } else {
-                    try DownloadManager.shared.download(url: url, title: title, subfolder: subfolder, headers: headers)
+        Group {
+            if justSet != nil {
+                // Con formato de JustSet se puede elegir: al servidor o a este iPhone.
+                DownloadDestMenu(action: run) {
+                    if compact { Image(systemName: "arrow.down.circle") } else { Label("Descargar", systemImage: "arrow.down.circle") }
                 }
-                message = "Descargando «\(title)» a su PC. Lo puede seguir en Ajustes › Descargas."
-            } catch { message = error.localizedDescription }
-        } label: {
-            if compact { Image(systemName: "arrow.down.circle") } else { Label("Descargar a su PC", systemImage: "arrow.down.circle") }
+            } else {
+                Button { run(.server) } label: {
+                    if compact { Image(systemName: "arrow.down.circle") } else { Label("Descargar a su PC", systemImage: "arrow.down.circle") }
+                }
+            }
         }
         .disabled(url == nil)
         .alert("Descargas", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {

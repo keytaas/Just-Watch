@@ -43,7 +43,7 @@ actor StreamResolver {
 
         let preference: AudioQualityPreference = saver
             ? .dataSaver
-            : AudioQualityPreference(rawValue: UserDefaults.standard.string(forKey: "audioQuality") ?? "") ?? .best
+            : .best
         let task = Task { try await Self.extract(videoID: videoID, preference: preference) }
         inFlight[key] = task
         defer { inFlight[key] = nil }

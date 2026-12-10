@@ -10,10 +10,11 @@ import { SECTIONS, type SectionId } from "./lib/catalog";
 import { downloads } from "./lib/native";
 import { settings } from "./lib/store";
 import { startSync } from "./lib/sync";
+import { startAiringAlerts } from "./lib/airing";
 import { go, ui, type Page } from "./lib/ui";
 import { AniListPage } from "./pages/AniList";
 import { HomePage, SectionPage } from "./pages/Catalog";
-import { DownloadsPage } from "./pages/Downloads";
+import { DownloadsPage, OfflineReader } from "./pages/Downloads";
 import { ExtensionsPage, ExtSourcePage } from "./pages/Extensions";
 import { MusicPage } from "./pages/Music";
 import { ListPage, ListsPage } from "./pages/Lists";
@@ -147,6 +148,7 @@ function CurrentPage({ page }: { page: Page }) {
 export function App() {
   useGlobalShortcut();
   useEffect(startSync, []);
+  useEffect(startAiringAlerts, []);
   const { page, player, overlay, toasts } = ui.use();
   const music = useMusic();
   // Al abrir un vídeo, la música se pausa.
@@ -166,6 +168,7 @@ export function App() {
         {overlay?.kind === "item" && <ItemDetail key="item" item={overlay.item} />}
         {overlay?.kind === "ext" && <ExtDetail key="ext" {...overlay} />}
         {overlay?.kind === "reader" && <Reader key="reader" {...overlay} />}
+        {overlay?.kind === "offreader" && <OfflineReader key="offreader" {...overlay} />}
       </AnimatePresence>
       <MusicBar />
       <BottomTabs />

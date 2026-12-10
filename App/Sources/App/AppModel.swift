@@ -16,7 +16,7 @@ final class AppModel {
         didSet { Store.save(favorites, key: Store.Keys.favorites) }
     }
     var progress: [ProgressEntry] = Store.load([ProgressEntry].self, key: Store.Keys.progress) ?? [] {
-        didSet { Store.save(progress, key: Store.Keys.progress) }
+        didSet { Store.save(progress, key: Store.Keys.progress); refreshWidget() }
     }
     var showAdult: Bool = UserDefaults.standard.object(forKey: Store.Keys.showAdult) as? Bool ?? true {
         didSet { UserDefaults.standard.set(showAdult, forKey: Store.Keys.showAdult) }
@@ -153,6 +153,12 @@ final class AppModel {
 
     func section(of category: MediaCategory) -> AppSection {
         overrides[category.id] ?? SectionClassifier.section(for: category)
+    }
+
+    /// Widget «Continuar viendo»: sin +18 si está oculto o protegido.
+    func refreshWidget() {
+        let hide = !showAdult || lockAdult
+        ContinueWidgetWriter.update(progress) { [weak self] e in hide && (self?.section(of: e.item)?.isAdult ?? false) }
     }
 
     func section(of item: MediaItem) -> AppSection? {

@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { Check, ChevronLeft, ChevronRight, Copy, Play } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { settings } from "../lib/store";
 
 export function Poster({ src, title, shape = "tall", progress, badge }: { src?: string; title: string; shape?: "tall" | "wide" | "square"; progress?: number; badge?: string }) {
   const [failed, setFailed] = useState(false);
@@ -179,6 +180,19 @@ export function Shelf({ children, className = "hscroll", style }: { children: Re
       {edges.left && <button className="shelf-arrow left" onClick={() => page(-1)} aria-label="Anteriores"><ChevronLeft size={26} /></button>}
       <div ref={ref} className={className} style={style} onScroll={measure}>{children}</div>
       {edges.right && <button className="shelf-arrow right" onClick={() => page(1)} aria-label="Siguientes"><ChevronRight size={26} /></button>}
+    </div>
+  );
+}
+
+/** Adónde van las descargas: al servidor (Importar → Jellyfin) o a este equipo («Descargados», sin internet). */
+export function DestSwitch() {
+  const s = settings.use();
+  const small = typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches;
+  return (
+    <div className="dest-switch" title="Adónde van las descargas">
+      <span>Descargar en</span>
+      <Tabs id="dest" value={s.downloadDest ?? "server"} onChange={(v) => settings.set({ downloadDest: v })}
+        options={[{ id: "server", label: "Servidor" }, { id: "device", label: small ? "Este móvil" : "Este equipo" }]} />
     </div>
   );
 }

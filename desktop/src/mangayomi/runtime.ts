@@ -1,3 +1,4 @@
+import { dataSaverOn } from "../lib/datasaver";
 import { invoke } from "@tauri-apps/api/core";
 import { fetch } from "@tauri-apps/plugin-http";
 import { createStore, settings } from "../lib/store";
@@ -160,7 +161,7 @@ function post<T>(msg: Record<string, unknown>, timeout = 45000): Promise<T> {
   return new Promise((resolve, reject) => {
     const callId = ++seq;
     calls.set(callId, { resolve, reject });
-    frame!.contentWindow!.postMessage({ ...msg, callId }, "*");
+    frame!.contentWindow!.postMessage({ ...msg, callId, ds: dataSaverOn() }, "*");
     setTimeout(() => {
       if (calls.delete(callId)) reject(new Error("La extensión tardó demasiado en responder"));
     }, timeout);

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct MusicSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("audioQuality") private var quality = AudioQualityPreference.best.rawValue
     @AppStorage("spatialAudio") private var spatial = true
     @AppStorage("autoplay") private var autoplay = true
     @State private var showLogin = false
@@ -12,14 +11,12 @@ struct MusicSettingsView: View {
             Form {
                 YTMAccountSection(showLogin: $showLogin)
                 Section {
-                    Picker("Calidad de streaming", selection: $quality) {
-                        ForEach(AudioQualityPreference.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                    }
+                    LabeledContent("Calidad", value: DataSaver.shared.isOn ? "Ahorro de datos" : "Máxima")
                     Toggle("Audio espacial", isOn: $spatial)
                 } header: {
                     Text("Sonido")
                 } footer: {
-                    Text("«Máxima» elige siempre el stream de mayor bitrate disponible. Audio espacial convierte el estéreo en sonido envolvente con AirPods y auriculares compatibles, como en Apple Music. Los cambios se aplican desde la siguiente canción.")
+                    Text("La calidad es máxima salvo con el ahorro de datos, que se cambia en Ajustes › Descargas y datos (automático con datos móviles, o a mano). Audio espacial convierte el estéreo en sonido envolvente con AirPods y auriculares compatibles, como en Apple Music. Los cambios se aplican desde la siguiente canción.")
                 }
                 Section {
                     Toggle("Reproducción automática", isOn: $autoplay)

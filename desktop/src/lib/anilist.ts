@@ -3,7 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { fetch } from "@tauri-apps/plugin-http";
 import { createStore, settings } from "./store";
 
-listen<string>("anilist://token", (e) => settings.set({ anilistToken: e.payload }));
+listen<string>("anilist://token", (e) => { localStorage.removeItem(REJECTED); settings.set({ anilistToken: e.payload }); });
+
+/** Token que AniList rechazó en este equipo: no se vuelve a coger de la sincronización ni de Jellyfin. */
+const REJECTED = "jw.anilist.rejected";
+export const isRejected = (t: string) => !!t && localStorage.getItem(REJECTED) === t;
+/** Cambios de sesión que no deben llevarse al otro equipo (los mira sync.ts). */
+export const tokenFlags = { silent: false };
 
 export const anilistLogin = (clientId: string) => invoke("anilist_login", { clientId });
 
@@ -16,7 +22,12 @@ export async function gql<T = any>(query: string, variables: Record<string, unkn
   });
   const j = await r.json();
   if (j.errors?.length) {
-    if (r.status === 401 || r.status === 400 && /token/i.test(j.errors[0].message)) settings.set({ anilistToken: "" });
+    if (r.status === 401 || r.status === 400 && /token/i.test(j.errors[0].message)) {
+      // Se cierra solo aquí: en el otro equipo la sesión puede seguir valiendo.
+      if (token) localStorage.setItem(REJECTED, token);
+      tokenFlags.silent = true;
+      try { settings.set({ anilistToken: "" }); } finally { tokenFlags.silent = false; }
+    }
     throw new Error(j.errors[0].message);
   }
   return j.data;
@@ -176,6 +187,45 @@ export async function anilistProgress(title: string, type: MediaKind = "ANIME"):
   if (!link) return 0;
   const d = await gql<{ Media: { mediaListEntry?: { progress: number } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { progress } } }`, { m: link.id });
   return d.Media.mediaListEntry?.progress ?? 0;
+}
+
+/** Estados de AniList con su nombre en español. */
+export const AL_STATUS: { id: string; anime: string; manga: string }[] = [
+  { id: "CURRENT", anime: "Viendo", manga: "Leyendo" },
+  { id: "PLANNING", anime: "Planeado", manga: "Planeado" },
+  { id: "COMPLETED", anime: "Completado", manga: "Completado" },
+  { id: "REPEATING", anime: "Volviendo a ver", manga: "Releyendo" },
+  { id: "PAUSED", anime: "Pausado", manga: "Pausado" },
+  { id: "DROPPED", anime: "Abandonado", manga: "Abandonado" },
+];
+
+/** Lo que el usuario tiene en AniList de un título: nota del 1 al 10 (0 = sin nota) y estado ("" = no está en su lista). */
+export async function myEntry(title: string, type: MediaKind) {
+  const link = await linkFor(title, type);
+  if (!link) return { score: 0, status: "" };
+  const d = await gql<{ Media: { mediaListEntry?: { score: number; status: string } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) status } } }`, { m: link.id });
+  return { score: Math.round(d.Media.mediaListEntry?.score ?? 0), status: d.Media.mediaListEntry?.status ?? "" };
+}
+
+/** Puntúa del 1 al 10 (0 quita la nota). Si no estaba en su lista, AniList lo añade. */
+export async function setScore(title: string, type: MediaKind, score: number) {
+  const link = await linkFor(title, type);
+  if (!link) throw new Error(`No encontré «${title}» en AniList`);
+  await gql(`mutation($m:Int,$s:Int){ SaveMediaListEntry(mediaId:$m, scoreRaw:$s){ id } }`, { m: link.id, s: Math.max(0, Math.min(10, score)) * 10 });
+  return link.title;
+}
+
+/** Cambia el estado en su lista ("" lo quita de la lista). */
+export async function setStatus(title: string, type: MediaKind, status: string) {
+  const link = await linkFor(title, type);
+  if (!link) throw new Error(`No encontré «${title}» en AniList`);
+  if (!status) {
+    const d = await gql<{ Media: { mediaListEntry?: { id: number } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { id } } }`, { m: link.id });
+    if (d.Media.mediaListEntry) await gql(`mutation($i:Int){ DeleteMediaListEntry(id:$i){ deleted } }`, { i: d.Media.mediaListEntry.id });
+  } else {
+    await gql(`mutation($m:Int,$s:MediaListStatus){ SaveMediaListEntry(mediaId:$m, status:$s){ id } }`, { m: link.id, s: status });
+  }
+  return link.title;
 }
 
 export async function isFavourite(title: string, type: MediaKind) {

@@ -1,3 +1,4 @@
+import { dataSaverOn } from "./datasaver";
 import { fetch } from "@tauri-apps/plugin-http";
 import type { Category, Detail, Episode, Item, Kind } from "./catalog";
 import type { SourceConfig } from "./store";
@@ -57,7 +58,7 @@ export function jfLogin(s: Jelly) {
 function jfStream(s: Jelly, token: string, id: string, type: string) {
   const b = jfBase(s);
   if (type === "Audio") return `${b}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac`;
-  return `${b}/Videos/${id}/master.m3u8?ApiKey=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=40000000`;
+  return `${b}/Videos/${id}/master.m3u8?ApiKey=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=${dataSaverOn() ? "1500000&MaxHeight=480" : "40000000"}`;
 }
 
 function jfItem(s: Jelly, token: string, d: Record<string, any>, categoryId?: string): Item {
@@ -165,6 +166,27 @@ export function jfRebase(s: Jelly, url?: string) {
 const SYNC_ID = "justwatch-sync";
 
 /** Lee el documento de sincronización y la hora del servidor (para no depender del reloj del PC). */
+/**
+ * Sesión de AniList que guarda el plugin Ani-Sync de Jellyfin para este usuario.
+ * Devuelve el token, o el motivo por el que no lo hay ("none" | "noplugin" | "noadmin").
+ */
+export async function jfAniSyncToken(s: Jelly): Promise<{ token?: string; why?: "none" | "noplugin" | "noadmin" }> {
+  const { token, user } = await jfLogin(s);
+  const r = await fetch(`${jfBase(s)}/Plugins/c78f11cf-93e6-4423-8c42-d2c255b70e47/Configuration`, {
+    method: "GET",
+    headers: { Authorization: jfAuth(token) },
+    connectTimeout: 15000,
+  });
+  if (r.status === 404) return { why: "noplugin" };
+  if (r.status === 403) return { why: "noadmin" };
+  if (!r.ok) throw new Error(`Jellyfin respondió ${r.status}`);
+  const norm = (x: unknown) => String(x ?? "").replace(/-/g, "").toLowerCase();
+  const d = (await r.json()) as { UserConfig?: { UserId?: string; UserApiAuth?: { Name?: string | number; AccessToken?: string }[] }[] };
+  const me = d.UserConfig?.find((u) => norm(u.UserId) === norm(user));
+  const al = me?.UserApiAuth?.find((a) => (typeof a.Name === "string" ? a.Name.toLowerCase() === "anilist" : a.Name === 1));
+  return al?.AccessToken ? { token: al.AccessToken } : { why: "none" };
+}
+
 export async function jfSyncLoad(s: Jelly): Promise<{ data?: string; date?: number }> {
   const { token, user } = await jfLogin(s);
   const r = await fetch(`${jfBase(s)}/DisplayPreferences/${SYNC_ID}?${new URLSearchParams({ userId: user, client: SYNC_ID })}`, {
@@ -389,7 +411,7 @@ const jfImg = (s: Jelly, d: Record<string, any>, size = 300) => {
 
 /** Audio en mp3/aac directo (sin HLS) para el reproductor de la app. */
 const jfAudio = (s: Jelly, token: string, id: string) =>
-  `${jfBase(s)}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac,ogg,opus,webm&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=320000`;
+  `${jfBase(s)}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac,ogg,opus,webm&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=${dataSaverOn() ? 128000 : 320000}`;
 
 function jfSong(s: Jelly, token: string, d: Record<string, any>) {
   const secs = d.RunTimeTicks ? Math.round(d.RunTimeTicks / 1e7) : 0;

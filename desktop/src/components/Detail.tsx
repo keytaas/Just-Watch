@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, CheckSquare, Download, Eye, EyeOff, ListChecks, Play, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { numberIn, scrobble, standardNames, type MediaKind } from "../lib/anilist";
-import { AniListStar } from "./Lists";
+import { AniListScore, AniListStar } from "./Lists";
 import { categories, classify, detail as loadDetail, playHeaders, streamUrl, type Detail, type Episode, type Item } from "../lib/catalog";
 import { stremioStreams, type StreamChoice } from "../lib/moresources";
 import type { PlayRequest } from "../lib/store";
@@ -11,7 +11,8 @@ import { fileNameFor, proxied, startDownload, startCbz, startJustSet, type JustS
 import { library, settings } from "../lib/store";
 import { errText, play, toast, ui } from "../lib/ui";
 import { categoryOf, ext, extStore, isAnime, pageRef, type MChapter, type MDetail, type MVideo, type PageRef } from "../mangayomi/runtime";
-import { Chibi, CopyButton, Poster, Spinner, Tabs } from "./common";
+import { Chibi, CopyButton, DestSwitch, Poster, Spinner, Tabs } from "./common";
+import { destLabel } from "../lib/offline";
 import { AddToList, FavButton } from "./Lists";
 import { extRef, itemRef } from "../lib/lists";
 import { nextChapter, setNext } from "../lib/nextup";
@@ -185,7 +186,7 @@ export function ItemDetail({ item }: { item: Item }) {
           {err && <p className="err">{err}</p>}
           <div className="row" style={{ marginBottom: 20 }}>
             {item.kind !== "series" && <button className="btn primary" onClick={playMain}><Play size={16} fill="currentColor" /> Reproducir</button>}
-            {item.kind === "movie" && src.kind !== "stremio" && src.kind !== "jellyfin" && <button className="btn" onClick={() => dlJS(streamUrl(src, item), isAdultCat && !isHentaiCat ? { jav: item.name } : { movie: item.name })}><Download size={16} /> Descargar a Jellyfin</button>}
+            {item.kind === "movie" && src.kind !== "stremio" && src.kind !== "jellyfin" && <button className="btn" onClick={() => dlJS(streamUrl(src, item), isAdultCat && !isHentaiCat ? { jav: item.name } : { movie: item.name })}><Download size={16} /> Descargar</button>}
             {item.kind === "series" && episodes.length > 0 && (
               <>
                 <button className="btn primary" onClick={() => playEp(episodes[0])}><Play size={16} fill="currentColor" /> Empezar</button>
@@ -196,8 +197,10 @@ export function ItemDetail({ item }: { item: Item }) {
             )}
             <FavButton r={saved} />
             <AddToList r={saved} />
+            {isAnimeCat && <AniListScore title={item.name} type="ANIME" />}
             {isAnimeCat && <AniListStar title={item.name} type="ANIME" />}
           </div>
+          {(item.kind === "series" ? episodes.length > 0 : item.kind === "movie" && src.kind !== "stremio" && src.kind !== "jellyfin") && <div style={{ margin: "-8px 0 16px" }}><DestSwitch /></div>}
           {item.kind === "series" && !d && !err && <Spinner />}
           {d?.seasons && Object.keys(d.seasons).length > 0 && (
             <>
@@ -334,7 +337,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
         source: e.name, adult: !!e.isNsfw || categoryOf(e) !== "anime", title, chapter: ch.name, pages, poster: imageUrl,
         meta: { name: title, imageUrl: img && !img.includes("127.0.0.1") ? img : undefined, description: d?.description, genre: d?.genre ?? [], imageReferer: e.baseUrl },
       });
-      toast(`Descargando ${title} · ${ch.name}`, "ok");
+      toast(`Descargando ${title} · ${ch.name} ${destLabel(settings.get().downloadDest ?? "server")}`, "ok");
     } catch (x) {
       toast(errText(x), "err");
     } finally {
@@ -354,11 +357,11 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       const img = imageUrl || d?.imageUrl;
       const jav = !!e && categoryOf(e) === "jav";
       await startJustSet({
-        url, poster: img, episode: ch.name, headers: hls || !extra.length ? v.headers : undefined,
+        url, poster: img, episode: ch.name, headers: hls || !extra.length ? v.headers : undefined, source: e?.name,
         kind: jav ? { jav: title } : { anime: { series: title, adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw) } },
         meta: { name: title, imageUrl: img && !img.includes("127.0.0.1") ? img : d?.imageUrl, description: d?.description, genre: d?.genre ?? [], imageReferer: e?.baseUrl },
       });
-      if (!quiet) toast(`Descargando ${nm}`, "ok");
+      if (!quiet) toast(`Descargando ${nm} ${destLabel(settings.get().downloadDest ?? "server")}`, "ok");
     } catch (x) {
       if (quiet) throw x;
       toast(errText(x), "err");
@@ -408,12 +411,14 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
           <div className="row" style={{ marginBottom: 16 }}>
             <FavButton r={saved} />
             <AddToList r={saved} />
+            {e && categoryOf(e) !== "jav" && <AniListScore title={title} type={anime ? "ANIME" : "MANGA"} />}
             {e && categoryOf(e) !== "jav" && <AniListStar title={title} type={anime ? "ANIME" : "MANGA"} />}
           </div>
           {err && <p className="err">{err}</p>}
           {!d && !err && <Spinner label="Preguntando a la extensión…" />}
           {chapters.length > 0 && (
             <div className="row ep-tools">
+              <DestSwitch />
               {picking ? (
                 <>
                   <button className="btn small primary" disabled={!picking.size || !!batch} onClick={() => dlMany(chapters.filter((c) => picking.has(c.url)))}><Download size={14} /> Descargar {picking.size || ""}</button>
@@ -445,7 +450,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
                   {!picking && (
                     <>
                       <button className="icon-btn" title={done ? "Marcar como no visto" : "Marcar como visto"} onClick={(x) => { x.stopPropagation(); markWatched(epKey(ch), !seen[epKey(ch)] && !done); }}>{done ? <EyeOff size={15} /> : <Eye size={15} />}</button>
-                      <button className="icon-btn" title={anime ? "Descargar" : "Descargar a su PC (.cbz)"} onClick={(x) => { x.stopPropagation(); dlAuto(ch).then(() => {}, (err) => toast(errText(err), "err")); }}><Download size={15} /></button>
+                      <button className="icon-btn" title="Descargar" onClick={(x) => { x.stopPropagation(); dlAuto(ch).then(() => {}, (err) => toast(errText(err), "err")); }}><Download size={15} /></button>
                     </>
                   )}
                 </motion.div>

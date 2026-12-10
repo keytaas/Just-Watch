@@ -378,7 +378,7 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) { .backdrop-glow { animation: none; } }
 
 /* Intro al abrir (components/Splash.tsx) */
-.splash { position: fixed; inset: 0; z-index: 9999; box-shadow: 0 12px 40px #000c; background: #100924; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
+.splash { position: fixed; inset: 0; z-index: 9999; box-shadow: 0 12px 40px #000c; background: #000; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
 .splash > * { grid-area: 1 / 1; }
 .splash-ring { width: 160px; aspect-ratio: 1; border-radius: 50%; border: 3px solid #e879f9; box-shadow: 0 0 18px #a855f7; }
 .splash-star { position: absolute; color: #fff; text-shadow: 0 0 6px #c4b5fd; pointer-events: none; }
@@ -389,3 +389,12 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 .empty .kao { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 4px; }
 .settings-foot { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 13px; padding: 26px 0 10px; }
 @media (max-width: 760px) { .chibi { max-height: 80px; } }
+
+/* Destino de las descargas */
+.dest-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.dest-switch .tabs { margin: 0; }
+.dest-switch .tab { padding: 5px 12px; font-size: 13px; }
+.off-grid { display: grid; gap: 10px; }
+.off-series { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px; border-radius: 14px; background: var(--bg2, #ffffff0a); cursor: pointer; }
+.off-series img, .off-series .ph { width: 64px; height: 90px; object-fit: cover; border-radius: 8px; background: #ffffff10; display: grid; place-items: center; }
+.off-items { display: grid; gap: 6px; margin: 4px 0 14px 78px; }

@@ -38,7 +38,7 @@
     <resources>
         <image name="LyraPortrait" width="756" height="1344"/>
         <namedColor name="LaunchBackground">
-            <color red="0.063" green="0.035" blue="0.141" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+            <color red="0" green="0" blue="0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </namedColor>
     </resources>
 </document>

@@ -54,6 +54,14 @@ export interface Settings {
   externalPlayer: string;
   /** Sonidito cósmico al abrir la app. */
   splashSound: boolean;
+  /** Ahorro de datos: automático (datos móviles), siempre o nunca. */
+  dataSaver: "auto" | "on" | "off";
+  /** Pistas preferidas: código de idioma, "off" (sin subtítulos) o "" (lo del vídeo). Tamaño de subtítulos en %. */
+  subLang: string;
+  audioLang: string;
+  subSize: number;
+  /** Adónde van las descargas: al servidor (Importar) o a este equipo (Descargados). */
+  downloadDest: "server" | "device";
 }
 
 export const settings = createStore<Settings>("jw.settings", {
@@ -80,6 +88,11 @@ export const settings = createStore<Settings>("jw.settings", {
   showNsfwExt: true,
   externalPlayer: "",
   splashSound: true,
+  dataSaver: "auto",
+  subLang: "",
+  audioLang: "",
+  subSize: 100,
+  downloadDest: "server",
 });
 
 export interface WatchEntry {

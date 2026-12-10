@@ -11,7 +11,8 @@ struct IntroSplash: View {
     @State private var go = false
     @State private var progress: CGFloat = 0.15
     @State private var leaving = false
-    @State private var player: AVAudioPlayer?
+    /// Fuera de la vista para que el sonido termine aunque la intro ya se haya ido.
+    private static var player: AVAudioPlayer?
 
     private let stars: [(CGFloat, CGFloat, CGFloat, Double)] = (0..<36).map { _ in
         (.random(in: 0...1), .random(in: 0...1), .random(in: 6...14), .random(in: 0...0.5))
@@ -49,6 +50,14 @@ struct IntroSplash: View {
                         .opacity(go ? 0 : 0.8)
                         .animation(.easeOut(duration: 1.1).delay(Double(i) * 0.2), value: go)
                 }
+
+                // Lyra recortada encima: los destellos y las ondas quedan detrás de ella.
+                Image(landscape ? "LyraLandscapeFG" : "LyraPortraitFG")
+                    .resizable().scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .scaleEffect(go ? 1.04 : 1)
+                    .animation(.easeOut(duration: 1.4), value: go)
 
                 VStack(spacing: 8) {
                     Spacer()
@@ -88,9 +97,16 @@ struct IntroSplash: View {
     private func playSound() {
         guard soundOn, let url = Bundle.main.url(forResource: "splash", withExtension: "m4a") else { return }
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
-        player = try? AVAudioPlayer(contentsOf: url)
-        player?.volume = 0.6
-        player?.play()
+        let p = try? AVAudioPlayer(contentsOf: url)
+        p?.volume = 0.6
+        p?.play()
+        Self.player = p
+        // Cuando acaba el sonido (~2,6 s), vuelve el modo normal de reproducción para vídeo y música.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.8))
+            Self.player = nil
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        }
     }
 
     private func finish() {
@@ -98,8 +114,6 @@ struct IntroSplash: View {
         withAnimation(.timingCurve(0.7, 0, 0.2, 1, duration: 0.55)) { leaving = true }
         Task {
             try? await Task.sleep(for: .seconds(0.6))
-            // Vuelve al modo normal de reproducción para vídeo y música (tras acabar el sonidito).
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             onFinish()
         }
     }

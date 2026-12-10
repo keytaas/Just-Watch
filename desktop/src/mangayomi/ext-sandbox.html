@@ -314,6 +314,7 @@
       return;
     }
     if (m.type === "call") {
+      globalThis.__jwDataSaver = !!m.ds;   // ahorro de datos de la app (p. ej. MangaDex «data-saver»)
       try {
         const box = exts.get(m.id);
         if (!box) throw new Error("Extensión no cargada");

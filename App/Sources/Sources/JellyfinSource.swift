@@ -108,6 +108,23 @@ final class JellyfinSource: MediaSource {
         userID = nil
     }
 
+    /// Sesión de AniList que guarda el plugin Ani-Sync de Jellyfin para este usuario (o nada si no hay plugin,
+    /// el usuario no es administrador o no inició sesión en AniList desde el plugin).
+    func aniSyncToken() async throws -> String? {
+        let uid = try await syncUserID()
+        let norm = { (s: String) in s.replacingOccurrences(of: "-", with: "").lowercased() }
+        let json = try await request("Plugins/c78f11cf-93e6-4423-8c42-d2c255b70e47/Configuration")
+        let users = (J.dict(json)?["UserConfig"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+        guard let me = users.first(where: { J.str($0["UserId"]).map(norm) == norm(uid) }) else { return nil }
+        let auths = (me["UserApiAuth"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+        let al = auths.first { a in
+            if let n = a["Name"] as? String { return n.lowercased() == "anilist" }
+            return (a["Name"] as? Int) == 1
+        }
+        guard let t = al.flatMap({ J.str($0["AccessToken"]) }), !t.isEmpty else { return nil }
+        return t
+    }
+
     func loadSyncData() async throws -> String? {
         let uid = try await syncUserID()
         let json = try await request("DisplayPreferences/\(Self.syncID)", ["userId": uid, "client": Self.syncID])

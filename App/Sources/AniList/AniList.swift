@@ -44,6 +44,7 @@ final class AniList {
     // MARK: Sesión
 
     func save(token: String) async {
+        rejected = nil
         Keychain.set(token, for: Self.tokenKey)
         loggedIn = true
         SyncCenter.shared.noteAniListToken(token)
@@ -57,9 +58,23 @@ final class AniList {
         SyncCenter.shared.noteAniListToken("")
     }
 
+    /// Token que AniList rechazó en este iPhone: no se vuelve a coger de la sincronización ni del plugin.
+    @ObservationIgnored private var rejected: String? = UserDefaults.standard.string(forKey: "anilist.rejected") {
+        didSet { UserDefaults.standard.set(rejected, forKey: "anilist.rejected") }
+    }
+    func isRejected(_ token: String) -> Bool { !token.isEmpty && token == rejected }
+
+    /// AniList rechazó la sesión: se cierra solo aquí, sin avisar al PC (allí puede seguir valiendo).
+    private func dropRejected() {
+        rejected = token
+        Keychain.delete(Self.tokenKey)
+        loggedIn = false
+        viewer = nil
+    }
+
     /// Sesión que llega del PC por la sincronización de Jellyfin (no se vuelve a anunciar).
     func adoptSynced(token: String) async {
-        guard token != (self.token ?? "") else { return }
+        guard token != (self.token ?? ""), !isRejected(token) else { return }
         if token.isEmpty {
             Keychain.delete(Self.tokenKey); loggedIn = false; viewer = nil
         } else {
@@ -81,6 +96,9 @@ final class AniList {
 
     // MARK: GraphQL
 
+    /// Consulta para otras pantallas (calendario, avisos).
+    func query(_ query: String, _ vars: [String: Any] = [:]) async throws -> [String: Any] { try await gql(query, vars) }
+
     private func gql(_ query: String, _ vars: [String: Any] = [:]) async throws -> [String: Any] {
         var req = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
         req.httpMethod = "POST"
@@ -91,7 +109,8 @@ final class AniList {
         let (data, response) = try await URLSession.shared.data(for: req)
         let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if let errs = json["errors"] as? [[String: Any]], let msg = errs.first?["message"] as? String {
-            if (response as? HTTPURLResponse)?.statusCode == 401 || msg.lowercased().contains("token") { logout() }
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if status == 401 || (status == 400 && msg.lowercased().contains("token")) { dropRejected() }
             throw NSError(domain: "AniList", code: 1, userInfo: [NSLocalizedDescriptionKey: "AniList: \(msg)"])
         }
         return (json["data"] as? [String: Any]) ?? [:]
@@ -350,6 +369,48 @@ final class AniList {
         }
     }
 
+    /// Estados de AniList con su nombre en español.
+    static let statuses: [(id: String, anime: String, manga: String)] = [
+        ("CURRENT", "Viendo", "Leyendo"), ("PLANNING", "Planeado", "Planeado"), ("COMPLETED", "Completado", "Completado"),
+        ("REPEATING", "Volviendo a ver", "Releyendo"), ("PAUSED", "Pausado", "Pausado"), ("DROPPED", "Abandonado", "Abandonado"),
+    ]
+    static func statusName(_ id: String, _ type: MediaType) -> String {
+        statuses.first { $0.id == id }.map { type == .anime ? $0.anime : $0.manga } ?? ""
+    }
+
+    /// Nota del 1 al 10 (0 = sin nota) y estado ("" = no está en su lista).
+    func myEntry(title: String, type: MediaType) async -> (score: Int, status: String) {
+        guard loggedIn, let l = try? await link(for: title, type: type),
+              let d = try? await gql("query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) status } } }", ["m": l.id]),
+              let e = (d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any] else { return (0, "") }
+        let sc = (e["score"] as? NSNumber)?.doubleValue ?? 0
+        return (Int(sc.rounded()), e["status"] as? String ?? "")
+    }
+
+    /// Cambia el estado en su lista ("" lo quita de la lista).
+    func setStatus(title: String, type: MediaType, status: String) async throws {
+        guard let l = try await link(for: title, type: type) else {
+            throw NSError(domain: "AniList", code: 2, userInfo: [NSLocalizedDescriptionKey: "No encontré «\(title)» en AniList."])
+        }
+        if status.isEmpty {
+            let d = try await gql("query($m:Int){ Media(id:$m){ mediaListEntry { id } } }", ["m": l.id])
+            if let id = ((d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any])?["id"] as? Int {
+                _ = try await gql("mutation($i:Int){ DeleteMediaListEntry(id:$i){ deleted } }", ["i": id])
+            }
+        } else {
+            _ = try await gql("mutation($m:Int,$s:MediaListStatus){ SaveMediaListEntry(mediaId:$m, status:$s){ id } }", ["m": l.id, "s": status])
+        }
+    }
+
+    /// Puntúa del 1 al 10 (0 quita la nota). Si no estaba en su lista, AniList lo añade.
+    func setScore(title: String, type: MediaType, score: Int) async throws {
+        guard let l = try await link(for: title, type: type) else {
+            throw NSError(domain: "AniList", code: 2, userInfo: [NSLocalizedDescriptionKey: "No encontré «\(title)» en AniList."])
+        }
+        _ = try await gql("mutation($m:Int,$s:Int){ SaveMediaListEntry(mediaId:$m, scoreRaw:$s){ id } }",
+                          ["m": l.id, "s": max(0, min(10, score)) * 10])
+    }
+
     func isFavourite(title: String, type: MediaType) async -> Bool {
         guard loggedIn, let l = try? await link(for: title, type: type),
               let d = try? await gql("query($m:Int){ Media(id:$m){ isFavourite } }", ["m": l.id]) else { return false }
@@ -440,6 +501,7 @@ private struct AniListWeb: UIViewRepresentable {
 
 struct AniListSettingsSection: View {
     @State private var al = AniList.shared
+    @State private var sync = SyncCenter.shared
     @State private var showLogin = false
 
     var body: some View {
@@ -452,6 +514,17 @@ struct AniListSettingsSection: View {
                 Toggle("Marcar episodios y capítulos solo", isOn: $al.auto)
                 Button("Cerrar sesión", role: .destructive) { al.logout() }
             } else {
+                Button {
+                    Task { await sync.syncNow(manual: true) }
+                } label: {
+                    Label(sync.busy ? "Buscando la sesión…" : "Traer la sesión del PC o de Jellyfin", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(sync.busy || sync.home == nil)
+                if sync.home == nil {
+                    Text("Añada su servidor Jellyfin en Ajustes › Jellyfin para que la sesión llegue sola.").font(.caption).foregroundStyle(.secondary)
+                } else if let e = sync.aniListNote {
+                    Text(e).font(.caption).foregroundStyle(.secondary)
+                }
                 TextField("ID de cliente de AniList", text: $al.clientID)
                     .keyboardType(.numberPad)
                 Button { showLogin = true } label: { Label("Iniciar sesión con AniList", systemImage: "person.crop.circle.badge.checkmark") }
@@ -461,7 +534,7 @@ struct AniListSettingsSection: View {
         } header: {
             Text("AniList")
         } footer: {
-            Text("Al ver el 85 % de un episodio de anime o terminar un capítulo de manga se marca en AniList. Solo sube el progreso, nunca lo baja, así que convive con el plugin de Jellyfin. El ID de cliente es el mismo que usa en el escritorio (redirección https://anilist.co/api/v2/oauth/pin).")
+            Text("Al ver el 85 % de un episodio de anime o terminar un capítulo de manga se marca en AniList. Solo sube el progreso, nunca lo baja, así que convive con el plugin de Jellyfin. Si ya inició sesión en el PC o en el plugin Ani-Sync de Jellyfin, la sesión llega sola; si no, el ID de cliente es el mismo que usa en el escritorio (redirección https://anilist.co/api/v2/oauth/pin).")
         }
         .fullScreenCover(isPresented: $showLogin) { AniListLoginView(clientID: al.clientID.trimmingCharacters(in: .whitespaces)) }
     }
@@ -477,6 +550,14 @@ struct AniListFavButton: View {
 
     var body: some View {
         if al.loggedIn {
+            HStack(spacing: 8) {
+                AniListScoreMenu(title: title, type: type)
+                star
+            }
+        }
+    }
+
+    private var star: some View {
             Button {
                 busy = true
                 Task {
@@ -495,6 +576,78 @@ struct AniListFavButton: View {
             .disabled(busy)
             .sensoryFeedback(.success, trigger: fav)
             .task(id: title) { fav = await al.isFavourite(title: title, type: type) }
+    }
+}
+
+/// Estado y nota del 1 al 10 en AniList, junto a la estrella de favorito.
+struct AniListScoreMenu: View {
+    let title: String
+    let type: AniList.MediaType
+    @State private var al = AniList.shared
+    @State private var score = 0
+    @State private var status = ""
+    @State private var busy = false
+
+    var body: some View {
+        Menu {
+            Section("Estado en AniList") {
+                ForEach(AniList.statuses, id: \.id) { s in
+                    Button { setStatus(s.id) } label: {
+                        let n = type == .anime ? s.anime : s.manga
+                        if s.id == status { Label(n, systemImage: "checkmark") } else { Text(n) }
+                    }
+                }
+                if !status.isEmpty { Button("Quitar de mi lista", role: .destructive) { setStatus("") } }
+            }
+            Menu {
+                ForEach((1...10).reversed(), id: \.self) { n in
+                    Button { pick(n) } label: {
+                        if n == score { Label("\(n)", systemImage: "checkmark") } else { Text("\(n)") }
+                    }
+                }
+                if score > 0 { Button("Quitar nota", role: .destructive) { pick(0) } }
+            } label: {
+                Label(score > 0 ? "Nota: \(score)/10" : "Puntuar (1–10)", systemImage: "star.leadinghalf.filled")
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: score > 0 || !status.isEmpty ? "star.circle.fill" : "star.circle")
+                if score > 0 { Text("\(score)").font(.footnote.weight(.bold)).monospacedDigit() }
+            }
+            .foregroundStyle(score > 0 || !status.isEmpty ? Color(red: 0.48, green: 0.64, blue: 1) : .white)
+            .padding(.horizontal, score > 0 ? 10 : 8).padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: Capsule())
+            .opacity(busy ? 0.5 : 1)
+        }
+        .disabled(busy)
+        .sensoryFeedback(.selection, trigger: score)
+        .sensoryFeedback(.selection, trigger: status)
+        .task(id: title) { (score, status) = await al.myEntry(title: title, type: type) }
+    }
+
+    private func pick(_ n: Int) {
+        busy = true
+        Task {
+            do {
+                try await al.setScore(title: title, type: type, score: n)
+                score = n
+                if status.isEmpty { status = "CURRENT" }
+                al.lastNotice = n > 0 ? "AniList: \(title) · \(n)/10" : "AniList: nota quitada"
+            } catch { al.error = error.localizedDescription }
+            busy = false
+        }
+    }
+
+    private func setStatus(_ id: String) {
+        busy = true
+        Task {
+            do {
+                try await al.setStatus(title: title, type: type, status: id)
+                status = id
+                if id.isEmpty { score = 0 }
+                al.lastNotice = id.isEmpty ? "AniList: quitado de su lista" : "AniList: \(title) · \(AniList.statusName(id, type))"
+            } catch { al.error = error.localizedDescription }
+            busy = false
         }
     }
 }

@@ -287,10 +287,10 @@ struct ExtDetailScreen: View {
                             .buttonStyle(PressableStyle(scale: 0.98))
                             .contextMenu {
                                 Button { toggleSeen(ch) } label: { Label(isSeen(ch) ? "Marcar como no visto" : "Marcar como visto", systemImage: isSeen(ch) ? "eye.slash" : "eye") }
-                                if ext.isAnime {
-                                    Button { downloadEpisode(ch) } label: { Label("Descargar a su PC", systemImage: "arrow.down.circle") }
-                                } else {
-                                    Button { downloadChapter(ch) } label: { Label("Descargar a su PC (.cbz)", systemImage: "arrow.down.circle") }
+                                ForEach(DownloadDest.allCases) { d in
+                                    Button { ext.isAnime ? downloadEpisode(ch, to: d) : downloadChapter(ch, to: d) } label: {
+                                        Label("Descargar \(d.label.lowercased())", systemImage: d.icon)
+                                    }
                                 }
                             }
                         }
@@ -312,13 +312,12 @@ struct ExtDetailScreen: View {
             if let detail, !detail.chapters.isEmpty, ext.category != .jav || detail.chapters.count > 1 {
                 // Descarga personalizada, como en Mangayomi.
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Próximo \(unit)") { downloadNext(1) }
-                        Button("Próximos 5") { downloadNext(5) }
-                        Button("Próximos 10") { downloadNext(10) }
-                        Button("Próximos 25") { downloadNext(25) }
-                        Button("Sin ver") { downloadMany(unseen) }
-                        Button("Todos") { downloadMany(detail.chapters) }
+                    DownloadBatchMenu(unit: unit, units: unit == "episodio" ? "episodios" : "capítulos") { d, b in
+                        switch b {
+                        case .next(let n): downloadNext(n, to: d)
+                        case .unseen: downloadMany(unseen, to: d)
+                        case .all: downloadMany(detail.chapters, to: d)
+                        }
                     } label: { Image(systemName: "arrow.down.circle") }
                     .disabled(batch != nil)
                 }
@@ -343,8 +342,10 @@ struct ExtDetailScreen: View {
             }
         }
         .confirmationDialog("¿Descargar \(detail?.chapters.count ?? 0) \(unit == "episodio" ? "episodios" : "capítulos")?", isPresented: $confirmAll, titleVisibility: .visible) {
-            Button("Descargar todo") { downloadMany(detail?.chapters ?? []) }
-        } message: { Text("Se mandan a su PC por orden, del primero al último.") }
+            ForEach(DownloadDest.allCases) { d in
+                Button("Todo \(d.label.lowercased())") { downloadMany(detail?.chapters ?? [], to: d) }
+            }
+        } message: { Text("Se descargan por orden, del primero al último.") }
         .confirmationDialog("Elija servidor", isPresented: Binding(get: { choices != nil }, set: { if !$0 { choices = nil } }), titleVisibility: .visible) {
             if let c = choices {
                 ForEach(c.1) { v in Button(v.quality) { play(v, c.0) } }
@@ -358,27 +359,27 @@ struct ExtDetailScreen: View {
     }
 
     /// Descarga un capítulo de manga como .cbz para JustSet (JustWatch/Manga/<Fuente>/<Título>/).
-    private func downloadChapter(_ ch: ExtChapter) {
+    private func downloadChapter(_ ch: ExtChapter, to dest: DownloadDest = .server) {
         Task {
-            if let why = await startChapter(ch) { notice = why } else { notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)." }
+            if let why = await startChapter(ch, to: dest) { notice = why } else { notice = "Descargando «\(ch.name)» \(dest.sentNotice) (Ajustes › Descargas)." }
         }
     }
 
     /// Descarga el episodio a la carpeta de su PC.
-    private func downloadEpisode(_ ch: ExtChapter) {
+    private func downloadEpisode(_ ch: ExtChapter, to dest: DownloadDest = .server) {
         busy = ch.url
         Task {
             defer { busy = nil }
-            if let why = await startEpisode(ch) { notice = why } else { notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)." }
+            if let why = await startEpisode(ch, to: dest) { notice = why } else { notice = "Descargando «\(ch.name)» \(dest.sentNotice) (Ajustes › Descargas)." }
         }
     }
 
     /// Versiones sin aviso para las descargas por lotes.
-    private func downloadEpisodeQuiet(_ ch: ExtChapter) async -> Bool { await startEpisode(ch) == nil }
-    private func downloadChapterQuiet(_ ch: ExtChapter) async -> Bool { await startChapter(ch) == nil }
+    private func downloadEpisodeQuiet(_ ch: ExtChapter, to dest: DownloadDest) async -> Bool { await startEpisode(ch, to: dest) == nil }
+    private func downloadChapterQuiet(_ ch: ExtChapter, to dest: DownloadDest) async -> Bool { await startChapter(ch, to: dest) == nil }
 
     /// Pone el capítulo en la cola de descargas; devuelve el motivo si falla.
-    private func startChapter(_ ch: ExtChapter) async -> String? {
+    private func startChapter(_ ch: ExtChapter, to dest: DownloadDest = .server) async -> String? {
         let title = sourceTitle
         let e = ext
         let meta = DownloadManager.SeriesMeta(name: title, imageUrl: detail?.imageUrl ?? item.imageUrl,
@@ -386,7 +387,7 @@ struct ExtDetailScreen: View {
                                               imageHeaders: headers)
         do {
             try DownloadManager.shared.downloadMangaChapter(source: e.name, adult: e.isNsfw || e.category != .anime,
-                                                            title: title, chapter: ch.name, meta: meta) {
+                                                            title: title, chapter: ch.name, meta: meta, dest: dest) {
                 try await ExtensionHub.shared.resolvedPages(e, url: ch.url)
             }
             return nil
@@ -397,7 +398,7 @@ struct ExtDetailScreen: View {
 
     /// Prueba los servidores en el orden de la fuente y usa el primero que da vídeo de verdad
     /// (algunos responden texto, como «[]», en vez del archivo). Devuelve el motivo si falla.
-    private func startEpisode(_ ch: ExtChapter) async -> String? {
+    private func startEpisode(_ ch: ExtChapter, to dest: DownloadDest = .server) async -> String? {
         do {
             let list = try await ExtensionHub.shared.videos(ext, url: ch.url)
             guard !list.isEmpty else { return "Ese episodio no tiene vídeos para descargar." }
@@ -425,7 +426,8 @@ struct ExtDetailScreen: View {
             let kind: DownloadManager.JustSet = ext.category == .jav
                 ? .jav(title: title)
                 : .anime(series: title, adult: ext.category == .hentai || ext.isNsfw, season: nil)
-            try DownloadManager.shared.downloadJustSet(url: url, kind: kind, episode: ch.name, meta: meta, headers: v.headers)
+            try DownloadManager.shared.downloadJustSet(url: url, kind: kind, episode: ch.name, meta: meta, headers: v.headers,
+                                                       dest: dest, source: ext.name)
             return nil
         } catch {
             return error.localizedDescription
@@ -470,14 +472,14 @@ struct ExtDetailScreen: View {
     private var unseen: [ExtChapter] { oldestFirst.filter { !isSeen($0) } }
 
     /// Los siguientes N después del último visto.
-    private func downloadNext(_ n: Int) {
+    private func downloadNext(_ n: Int, to dest: DownloadDest = .server) {
         let list = oldestFirst
         let start = (list.lastIndex(where: isSeen).map { $0 + 1 }) ?? 0
-        downloadMany(Array(list.dropFirst(start).prefix(n)))
+        downloadMany(Array(list.dropFirst(start).prefix(n)), to: dest)
     }
 
     /// Descarga varios, de uno en uno y del más viejo al más nuevo.
-    private func downloadMany(_ list: [ExtChapter]) {
+    private func downloadMany(_ list: [ExtChapter], to dest: DownloadDest = .server) {
         let wanted = Set(list.map(\.url))
         let order = oldestFirst.filter { wanted.contains($0.url) }
         guard !order.isEmpty, batch == nil else {
@@ -488,12 +490,12 @@ struct ExtDetailScreen: View {
         Task {
             var failed = 0
             for (i, ch) in order.enumerated() {
-                if ext.isAnime { if await !downloadEpisodeQuiet(ch) { failed += 1 } } else { if await !downloadChapterQuiet(ch) { failed += 1 } }
+                if ext.isAnime { if await !downloadEpisodeQuiet(ch, to: dest) { failed += 1 } } else { if await !downloadChapterQuiet(ch, to: dest) { failed += 1 } }
                 batch = (i + 1, order.count)
             }
             batch = nil
             notice = failed == 0
-                ? "Mandados \(order.count) a su PC (Ajustes › Descargas)."
+                ? "Mandados \(order.count) \(dest.sentNotice) (Ajustes › Descargas)."
                 : "Mandados \(order.count - failed) de \(order.count). \(failed) no tenían un servidor que funcionara."
         }
     }

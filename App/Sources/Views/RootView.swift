@@ -14,16 +14,24 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.5), value: model.sources.isEmpty)
         .task { await model.refresh() }
+        .task { model.refreshWidget() }
+        .onOpenURL { url in
+            if url.scheme == "justplay" { model.tab = 0 }   // el widget abre «Inicio» (Continuar viendo)
+        }
         .task {
             SyncCenter.shared.attach(model)
             await SyncCenter.shared.syncNow()
+            await AiringAlerts.refresh(showAdult: model.showAdult)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 model.adultUnlocked = false
                 SyncCenter.shared.flush()
             }
-            if phase == .active { SyncCenter.shared.wake() }
+            if phase == .active {
+                SyncCenter.shared.wake()
+                Task { await AiringAlerts.refresh(showAdult: model.showAdult) }
+            }
         }
     }
 }
