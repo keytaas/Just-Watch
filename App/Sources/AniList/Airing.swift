@@ -13,7 +13,8 @@ struct Airing: Identifiable, Hashable {
     /// Estado en su lista de AniList ("" = no la sigue).
     let status: String
 
-    var followed: Bool { ["CURRENT", "PLANNING", "REPEATING", "PAUSED"].contains(status) }
+    /// Solo «Viendo» y «Volviendo a ver».
+    var followed: Bool { ["CURRENT", "REPEATING"].contains(status) }
 
     /// Estrenos entre dos fechas, en orden.
     @MainActor
@@ -119,7 +120,7 @@ struct AiringCalendarView: View {
             if al.loggedIn {
                 VStack(spacing: 6) {
                     Toggle("Solo lo que sigo", isOn: $mine)
-                    Toggle("Avisarme de episodios nuevos", isOn: $alerts)
+                    Toggle("Avisarme de episodios y capítulos nuevos", isOn: $alerts)
                         .onChange(of: alerts) { _, v in
                             AiringAlerts.enabled = v
                             Task { await AiringAlerts.refresh(showAdult: model.showAdult, force: true) }

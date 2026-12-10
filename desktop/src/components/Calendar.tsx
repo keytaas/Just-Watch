@@ -32,7 +32,7 @@ export function AiringCalendar() {
       {!!s.anilistToken && (
         <div className="row" style={{ gap: 18, margin: "10px 0", flexWrap: "wrap" }}>
           <label className="row" style={{ gap: 8 }}><Switch on={mine} onChange={setMine} /> Solo lo que sigo</label>
-          <label className="row" style={{ gap: 8 }}><Switch on={alerts} onChange={(v) => airingState.set({ alerts: v })} /> <Bell size={14} /> Avisarme de episodios nuevos de lo que sigo</label>
+          <label className="row" style={{ gap: 8 }}><Switch on={alerts} onChange={(v) => airingState.set({ alerts: v })} /> <Bell size={14} /> Avisarme de episodios y capítulos nuevos («Viendo», «Leyendo» y «Volviendo a ver»)</label>
         </div>
       )}
       {err ? <p className="err">{err}</p> : !list ? <Spinner /> : shown.length === 0 ? (

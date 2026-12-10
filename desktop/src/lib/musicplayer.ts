@@ -163,3 +163,6 @@ export function stop() {
   if (audio) { audio.pause(); audio.removeAttribute("src"); }
   set({ queue: [], index: -1, playing: false, loading: false, time: 0, duration: 0 });
 }
+
+/** Carga ya el reproductor de YouTube (la primera canción tardaba varios segundos más por esto). */
+export function warmUpPlayer() { void api().catch(() => {}); }

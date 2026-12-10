@@ -68,8 +68,8 @@ actor InnerTube {
         return ["client": client, "user": [String: Any]()]
     }
 
-    private func call(_ endpoint: String, _ body: [String: Any]) async throws -> [String: Any] {
-        var request = URLRequest(url: base.appendingPathComponent(endpoint).appending(queryItems: [URLQueryItem(name: "prettyPrint", value: "false")]))
+    private func call(_ endpoint: String, _ body: [String: Any], query: [URLQueryItem] = []) async throws -> [String: Any] {
+        var request = URLRequest(url: base.appendingPathComponent(endpoint).appending(queryItems: [URLQueryItem(name: "prettyPrint", value: "false")] + query))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
@@ -165,9 +165,80 @@ actor InnerTube {
         return Parser.panelSongs(in: json).uniqued()
     }
 
-    func home() async throws -> [HomeShelf] {
-        let json = try await call("browse", ["browseId": "FEmusic_home"])
-        return Parser.shelves(in: json)
+    func home() async throws -> [HomeShelf] { try await homePage().shelves }
+
+    /// Inicio con sus filtros de arriba («Relajarse», «Entrenar»…) y varias páginas más (como al bajar en YouTube Music).
+    func homePage(params: String? = nil, pages: Int = 4) async throws -> (shelves: [HomeShelf], chips: [HomeChip]) {
+        var body: [String: Any] = ["browseId": "FEmusic_home"]
+        if let params { body["params"] = params }
+        let json = try await call("browse", body)
+        var shelves = Parser.shelves(in: json)
+        var chips: [HomeChip] = []
+        YTJSON.walk(json) { key, value in
+            guard key == "chipCloudChipRenderer", let d = value as? [String: Any], let t = Parser.text(d["text"]),
+                  let p = YTJSON.str(d, "navigationEndpoint", "browseEndpoint", "params") else { return }
+            chips.append(HomeChip(title: t, params: p))
+        }
+        var token = Parser.continuation(in: json)
+        var n = 0
+        while let t = token, n < pages {
+            n += 1
+            guard let more = try? await call("browse", [:], query: [URLQueryItem(name: "ctoken", value: t), URLQueryItem(name: "continuation", value: t),
+                                                                   URLQueryItem(name: "type", value: "next")]) else { break }
+            let next = Parser.shelves(in: more)
+            if next.isEmpty { break }
+            shelves += next
+            token = Parser.continuation(in: more)
+        }
+        var seen = Set<String>()
+        return (shelves.filter { seen.insert($0.title).inserted }, chips)
+    }
+
+    /// «Géneros y estados de ánimo» de YouTube Music.
+    func moods() async throws -> [MoodTile] {
+        let json = try await call("browse", ["browseId": "FEmusic_moods_and_genres"])
+        var out: [MoodTile] = []
+        YTJSON.walk(json) { key, value in
+            guard key == "musicNavigationButtonRenderer", let d = value as? [String: Any], let t = Parser.text(d["buttonText"]),
+                  let p = YTJSON.str(d, "clickCommand", "browseEndpoint", "params") else { return }
+            let argb = (YTJSON.nav(d, ["solid", "leftStripeColor"]) as? NSNumber)?.uint32Value ?? 0xFF7A5CFF
+            out.append(MoodTile(title: t, params: p, color: argb))
+        }
+        var seen = Set<String>()
+        return out.filter { seen.insert($0.params).inserted }
+    }
+
+    /// Listas de un género o estado de ánimo.
+    func mood(_ params: String) async throws -> [HomeShelf] {
+        let json = try await call("browse", ["browseId": "FEmusic_moods_and_genres_category", "params": params])
+        var shelves = Parser.shelves(in: json)
+        if shelves.isEmpty {   // a veces viene como cuadrícula
+            var items: [HomeItem] = []
+            YTJSON.walk(json) { key, value in
+                guard key == "musicTwoRowItemRenderer", let d = value as? [String: Any], let i = Parser.twoRow(d) else { return }
+                items.append(i)
+            }
+            if !items.isEmpty { shelves = [HomeShelf(title: "Listas", items: items)] }
+        }
+        return shelves
+    }
+
+    /// Radio de un artista (o, si no tiene, sus canciones).
+    func artistRadio(_ browseID: String) async throws -> String? {
+        let json = try await call("browse", ["browseId": browseID])
+        var radio: String?
+        YTJSON.walk(json) { key, value in
+            guard radio == nil, key == "watchPlaylistEndpoint", let d = value as? [String: Any],
+                  let p = d["playlistId"] as? String, p.hasPrefix("RD") else { return }
+            radio = p
+        }
+        if radio == nil {
+            YTJSON.walk(json) { key, value in
+                guard radio == nil, key == "watchPlaylistEndpoint", let d = value as? [String: Any], let p = d["playlistId"] as? String else { return }
+                radio = p
+            }
+        }
+        return radio
     }
 
     // MARK: - Cuenta (requiere sesión)
@@ -416,20 +487,36 @@ enum Parser {
         return shelves
     }
 
+    static func continuation(in json: [String: Any]) -> String? {
+        var token: String?
+        YTJSON.walk(json) { key, value in
+            guard token == nil, key == "nextContinuationData", let d = value as? [String: Any] else { return }
+            token = d["continuation"] as? String
+        }
+        return token
+    }
+
     static func twoRow(_ d: [String: Any]) -> HomeItem? {
         guard let title = text(d["title"]) else { return nil }
         let subtitleRuns = runs(d["subtitle"])
         let subtitle = subtitleRuns.compactMap { $0["text"] as? String }.joined()
         let thumb = bestThumbnail(d)
+        let wide = (d["aspectRatio"] as? String)?.contains("16_9") == true
         if let videoID = YTJSON.str(d, "navigationEndpoint", "watchEndpoint", "videoId") {
             let info = byline(subtitleRuns)
-            return .song(OnlineSong(videoID: videoID, title: title, artist: info.artist, album: info.album, duration: nil, thumbnailURL: thumb))
+            let song = OnlineSong(videoID: videoID, title: title, artist: info.artist, album: info.album, duration: nil, thumbnailURL: thumb)
+            return wide ? .video(song) : .song(song)
+        }
+        let pageType = YTJSON.str(d, "navigationEndpoint", "browseEndpoint", "browseEndpointContextSupportedConfigs", "browseEndpointContextMusicConfig", "pageType")
+        if pageType == "MUSIC_PAGE_TYPE_ARTIST", let id = YTJSON.str(d, "navigationEndpoint", "browseEndpoint", "browseId") {
+            return .artist(OnlineArtist(id: id, name: title, subtitle: subtitle, thumbnailURL: thumb))
         }
         let overlay = YTJSON.nav(d, ["thumbnailOverlay", "musicItemThumbnailOverlayRenderer", "content", "musicPlayButtonRenderer", "playNavigationEndpoint"])
         let playlistID = YTJSON.str(overlay, "watchPlaylistEndpoint", "playlistId")
             ?? YTJSON.str(overlay, "watchEndpoint", "playlistId")
         guard let playlistID else { return nil }
-        return .collection(OnlineCollection(title: title, subtitle: subtitle, thumbnailURL: thumb, playlistID: playlistID))
+        let c = OnlineCollection(title: title, subtitle: subtitle, thumbnailURL: thumb, playlistID: playlistID)
+        return pageType == "MUSIC_PAGE_TYPE_ALBUM" ? .album(c) : .collection(c)
     }
 }
 

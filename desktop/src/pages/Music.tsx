@@ -3,11 +3,12 @@ import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, Play, RefreshCw, Sea
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, Empty, PageWrap, Spinner, Tabs, Shelf } from "../components/common";
 import { DownloadButton, LikeButton, likedIds, sentIds } from "../components/MusicButtons";
-import { playSongs, useMusic } from "../lib/musicplayer";
+import { playSongs, useMusic, warmUpPlayer } from "../lib/musicplayer";
+import { dataSaverOn } from "../lib/datasaver";
 import { errText, toast } from "../lib/ui";
 import { settings, type SourceConfig } from "../lib/store";
 import { jfMusicHome, jfMusicSearch, jfMusicSongs, type JfTile } from "../lib/moresources";
-import { account, home, queueOf, search, searchYouTube, suggestions, type HomeItem, type HomeShelf, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
+import { account, artistRadio, homePage, mood, moods, queueOf, shelfStyle, type HomeChip, type MoodTile, search, searchYouTube, suggestions, type HomeItem, type HomeShelf, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
 
 /** Elegir la lista de YouTube a la que van las descargas. */
 function DownloadListPicker() {
@@ -56,42 +57,135 @@ function SongList({ songs }: { songs: Song[] }) {
   );
 }
 
-/** «Mi feed»: la portada personalizada de YouTube Music. */
+/**
+ * Inicio de Música: lo de YouTube Music (canciones directas, «Selección rápida», mixes) mezclado con un enfoque
+ * como el de Spotify: filtros arriba, «Recientes», radios de artistas, álbumes y géneros. Más páginas al bajar.
+ */
 function Feed() {
+  const yt = ytm.use();
+  const [chip, setChip] = useState<HomeChip | null>(null);
+  const [chips, setChips] = useState<HomeChip[]>([]);
   const [shelves, setShelves] = useState<HomeShelf[] | null>(null);
+  const [recent, setRecent] = useState<HomeItem[]>([]);
+  const [moodList, setMoods] = useState<MoodTile[]>([]);
+  const [moodOpen, setMoodOpen] = useState<MoodTile | null>(null);
   const [err, setErr] = useState("");
-  useEffect(() => { home().then(setShelves).catch((e) => { setErr(errText(e)); setShelves([]); }); }, []);
+  useEffect(() => {
+    setShelves(null);
+    setErr("");
+    homePage(chip?.params, dataSaverOn() ? 1 : 4).then((p) => { setShelves(p.shelves); if (!chip || !chips.length) setChips(p.chips); }).catch((e) => { setErr(errText(e)); setShelves([]); });
+  }, [chip]);
+  useEffect(() => { moods().then(setMoods).catch(() => {}); warmUpPlayer(); }, []);
+  useEffect(() => {
+    if (!yt.loggedIn) return;
+    Promise.all([playlists().catch(() => [] as YtPlaylist[]), history().catch(() => [] as Song[])]).then(([pl, h]) => {
+      const items: HomeItem[] = [
+        ...pl.slice(0, 4).map((p): HomeItem => ({ kind: "list", title: p.title, subtitle: p.subtitle, thumb: p.thumb, playlistId: p.id })),
+        ...h.slice(0, 8).map((x): HomeItem => ({ kind: "song", song: x })),
+      ];
+      const seen = new Set<string>();
+      setRecent(items.filter((i) => { const k = i.kind === "song" ? i.song.videoId : i.kind === "list" ? i.playlistId : i.kind; return !seen.has(k) && !!seen.add(k); }).slice(0, 8));
+    });
+  }, [yt.loggedIn]);
+
   const playItem = async (it: HomeItem) => {
-    if (it.kind === "song") return playSongs([it.song]);
+    if (it.kind === "song" || it.kind === "video") return playSongs([it.song]);
     try {
-      const songs = await queueOf(it.playlistId);
+      const id = it.kind === "artist" ? await artistRadio(it.id) : it.playlistId;
+      if (!id) throw new Error("Este artista no tiene radio");
+      const songs = await queueOf(id);
       if (!songs.length) throw new Error("Esta lista está vacía");
       playSongs(songs);
     } catch (e) { toast(errText(e), "err"); }
   };
-  if (!shelves) return <Spinner />;
-  if (err) return <p className="err">{err}</p>;
-  if (!shelves.length) return <Empty icon="(・・;)" title="YouTube Music no devolvió recomendaciones" />;
+  const info = (it: HomeItem) =>
+    it.kind === "song" || it.kind === "video" ? { title: it.song.title, sub: it.song.artist, th: it.song.thumb }
+    : it.kind === "artist" ? { title: it.name, sub: it.subtitle || "Artista", th: it.thumb }
+    : { title: it.title, sub: it.subtitle, th: it.thumb };
+
+  if (moodOpen) return <MoodPage mood={moodOpen} back={() => setMoodOpen(null)} play={playItem} info={info} />;
+
+  const moodRow = moodList.length > 0 && (
+    <section key="moods">
+      <div className="row-head"><h2>Géneros y estados de ánimo</h2></div>
+      <Shelf className="mood-row">
+        {moodList.map((m) => (
+          <motion.button key={m.params} className="mood-tile" whileHover={{ y: -3 }} style={{ background: `linear-gradient(135deg, ${m.color}, ${m.color}99)` }} onClick={() => setMoodOpen(m)}>{m.title}</motion.button>
+        ))}
+      </Shelf>
+    </section>
+  );
+
   return (
     <div>
-      {shelves.map((sh, k) => (
-        <motion.section key={sh.title + k} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(k, 8) * 0.05 }}>
-          <div className="row-head"><h2>{sh.title}</h2></div>
-          <Shelf className="feed-row">
-            {sh.items.map((it, i) => {
-              const title = it.kind === "song" ? it.song.title : it.title;
-              const sub = it.kind === "song" ? it.song.artist : it.subtitle;
-              const th = it.kind === "song" ? it.song.thumb : it.thumb;
-              return (
-                <motion.div key={i} className="feed-card" whileHover={{ y: -4 }} onClick={() => playItem(it)}>
-                  <div className="cover">{th ? <img loading="lazy" decoding="async" src={th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
-                  <b>{title}</b>
-                  <small>{sub}</small>
-                </motion.div>
-              );
-            })}
-          </Shelf>
-        </motion.section>
+      <div className="chip-row">
+        <button className={`chip ${!chip ? "on" : ""}`} onClick={() => setChip(null)}>Todo</button>
+        {chips.map((c) => <button key={c.params} className={`chip ${chip?.params === c.params ? "on" : ""}`} onClick={() => setChip(c)}>{c.title}</button>)}
+      </div>
+      {!chip && recent.length > 0 && (
+        <div className="recent-grid">
+          {recent.map((it, i) => { const x = info(it); return (
+            <motion.div key={i} className="recent-tile" whileHover={{ scale: 1.02 }} onClick={() => playItem(it)}>
+              {x.th ? <img src={x.th} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="ph" />}
+              <b>{x.title}</b>
+            </motion.div>
+          ); })}
+        </div>
+      )}
+      {err ? <p className="err">{err}</p> : !shelves ? <Spinner /> : !shelves.length ? <Empty icon="(・・;)" title="YouTube Music no devolvió recomendaciones" /> : shelves.map((sh, k) => {
+        const style = shelfStyle(sh);
+        const row = (
+          <motion.section key={sh.title + k} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(k, 8) * 0.05 }}>
+            <div className="row-head"><h2>{sh.title}</h2></div>
+            {style === "songs" ? (
+              <Shelf className="quick-grid">
+                {sh.items.map((it, i) => { const x = info(it); return (
+                  <div key={i} className="quick-row" onClick={() => playItem(it)}>
+                    {x.th ? <img src={x.th} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="ph" />}
+                    <div><b>{x.title}</b><small>{x.sub}</small></div>
+                  </div>
+                ); })}
+              </Shelf>
+            ) : (
+              <Shelf className={`feed-row ${style}`}>
+                {sh.items.map((it, i) => { const x = info(it); return (
+                  <motion.div key={i} className={`feed-card ${it.kind}`} whileHover={{ y: -4 }} onClick={() => playItem(it)}>
+                    <div className="cover">{x.th ? <img loading="lazy" decoding="async" src={x.th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
+                    <b>{x.title}</b>
+                    <small>{x.sub}</small>
+                  </motion.div>
+                ); })}
+              </Shelf>
+            )}
+          </motion.section>
+        );
+        return k === 2 && !chip ? [row, moodRow] : row;
+      })}
+      {shelves && shelves.length > 0 && shelves.length <= 2 && !chip && moodRow}
+    </div>
+  );
+}
+
+/** Un género o estado de ánimo: sus listas. */
+function MoodPage({ mood: m, back, play, info }: { mood: MoodTile; back: () => void; play: (i: HomeItem) => void; info: (i: HomeItem) => { title: string; sub: string; th?: string } }) {
+  const [sh, setSh] = useState<HomeShelf[] | null>(null);
+  useEffect(() => { mood(m.params).then(setSh).catch(() => setSh([])); }, [m.params]);
+  return (
+    <div>
+      <button className="btn small" onClick={back}><ArrowLeft size={15} /> Volver</button>
+      <h2 style={{ margin: "14px 0" }}>{m.title}</h2>
+      {!sh ? <Spinner /> : !sh.length ? <Empty icon="(・・;)" title="Sin listas" /> : sh.map((s, k) => (
+        <section key={k}>
+          <div className="row-head"><h2>{s.title}</h2></div>
+          <div className="grid">
+            {s.items.map((it, i) => { const x = info(it); return (
+              <motion.div key={i} className="feed-card" whileHover={{ y: -4 }} onClick={() => play(it)}>
+                <div className="cover">{x.th ? <img loading="lazy" src={x.th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
+                <b>{x.title}</b><small>{x.sub}</small>
+              </motion.div>
+            ); })}
+          </div>
+        </section>
       ))}
     </div>
   );
