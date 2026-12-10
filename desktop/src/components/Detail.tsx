@@ -1,5 +1,6 @@
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, Play, X } from "lucide-react";
+import { Check, CheckSquare, Download, Eye, EyeOff, ListChecks, Play, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { numberIn, scrobble } from "../lib/anilist";
 import { AniListStar } from "./Lists";
@@ -13,6 +14,8 @@ import { categoryOf, ext, extStore, isAnime, pageRef, type MChapter, type MDetai
 import { Poster, Spinner, Tabs } from "./common";
 import { AddToList, FavButton } from "./Lists";
 import { extRef, itemRef } from "../lib/lists";
+import { nextChapter, setNext } from "../lib/nextup";
+import { markWatched, useAniListProgress, watched } from "../lib/watched";
 
 export function Sheet({ children, backdrop, onClose }: { children: ReactNode; backdrop?: string; onClose: () => void }) {
   useEffect(() => {
@@ -47,6 +50,7 @@ const close = () => ui.set({ overlay: null });
 export function ItemDetail({ item }: { item: Item }) {
   const s = settings.use();
   const lib = library.use();
+  const seenKeys = watched.use().keys;
   const src = s.sources.find((x) => x.id === item.sourceId);
   const [d, setD] = useState<Detail | null>(null);
   const [err, setErr] = useState("");
@@ -98,17 +102,33 @@ export function ItemDetail({ item }: { item: Item }) {
       setResolving(false);
     }
   };
-  const playMain = () => launch({ url: streamUrl(src, item), title: item.name, poster: item.poster, key: `${item.sourceId}:${item.kind}:${item.id}`, live: item.kind === "live" });
-  const playEp = (e: Episode) => {
-    launch({
+  const playMain = () => launch({ url: streamUrl(src, item), title: item.name, poster: item.poster, key: `${item.sourceId}:${item.kind}:${item.id}`, live: item.kind === "live", from: { item } });
+  /** Petición de un episodio; deja apuntado el siguiente (temporada tras temporada) para el reproductor. */
+  const epReq = (e: Episode): PlayRequest => {
+    const r: PlayRequest = {
       url: e.url,
       title: item.name,
       subtitle: `T${e.season} · E${e.number} — ${e.title}`,
       poster: item.poster,
       key: `${item.sourceId}:ep:${e.id}`,
       anime: isAnimeCat ? { series: item.name, episode: e.number } : undefined,
+      from: { item },
+    };
+    const all = Object.keys(d?.seasons ?? {}).map(Number).sort((a, b) => a - b).flatMap((k) => d?.seasons?.[k] ?? []);
+    const i = all.findIndex((x) => x.id === e.id);
+    const following = i >= 0 ? all[i + 1] : undefined;
+    setNext(r.key, following && {
+      label: `T${following.season} · E${following.number}`,
+      load: async () => {
+        const n = epReq(following);
+        if (!n.url.startsWith("stremio://")) return { ...n, headers: n.headers ?? playHeaders(src) };
+        const list = await stremioStreams(s.sources, n.url);   // Stremio: el primer stream que den sus add-ons
+        return list.length ? { ...n, url: list[0].url, headers: list[0].headers } : null;
+      },
     });
+    return r;
   };
+  const playEp = (e: Episode) => launch(epReq(e));
   const dl = async (url: string, name: string, sub: string) => {
     try {
       await startDownload({ url, title: name, fileName: fileNameFor(name, url), poster: item.poster, subfolder: sub });
@@ -166,12 +186,13 @@ export function ItemDetail({ item }: { item: Item }) {
               <div className="episodes">
                 {episodes.map((e, i) => {
                   const h = lib.history.find((x) => x.key === `${item.sourceId}:ep:${e.id}`);
+                  const done = !!seenKeys[`${item.sourceId}:ep:${e.id}`] || (!!h && h.position / h.duration > 0.85);
                   return (
                     <motion.div key={e.id} className="episode" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 20) * 0.02 }} onClick={() => playEp(e)}>
-                      <div className="num">{e.number}</div>
+                      <div className="num">{done ? <Check size={15} /> : e.number}</div>
                       <div className="t">
                         <div>{e.title}</div>
-                        {h && <small>{Math.round((h.position / h.duration) * 100)}% visto</small>}
+                        {done ? <small>Visto</small> : h && <small>{Math.round((h.position / h.duration) * 100)}% visto</small>}
                       </div>
                       <button className="icon-btn" title="Descargar" onClick={(ev) => { ev.stopPropagation(); dlEp(e); }}>
                         <Download size={15} />
@@ -219,7 +240,10 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [videos, setVideos] = useState<{ ch: MChapter; list: MVideo[] } | null>(null);
+  const [picking, setPicking] = useState<Set<string> | null>(null);
+  const [batch, setBatch] = useState<{ done: number; total: number } | null>(null);
   const anime = e ? isAnime(e) : true;
+  const seen = watched.use().keys;
 
   useEffect(() => {
     ext.detail(extId, link).then(setD).catch((x) => setErr(errText(x)));
@@ -227,6 +251,9 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
 
   const chapters = useMemo(() => d?.episodes ?? d?.chapters ?? [], [d]);
   const title = d?.title || d?.name || name;
+  const aniProgress = useAniListProgress(d && e && categoryOf(e) !== "jav" ? title : undefined, anime ? "ANIME" : "MANGA");
+  const epKey = (ch: MChapter) => `ext:${extId}:${ch.url}`;
+  const isSeen = (ch: MChapter, i: number) => !!seen[epKey(ch)] || (aniProgress > 0 && epNumber(ch.name, i, chapters.length) <= aniProgress);
   const saved = extRef(extId, link, title, imageUrl || d?.imageUrl, !!e?.isNsfw);
 
   const open = async (ch: MChapter) => {
@@ -247,9 +274,10 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
     }
   };
 
-  const playVideo = (v: MVideo, ch: MChapter) => {
+  /** Petición de un episodio; su siguiente resuelve el vídeo cuando haga falta, con la misma calidad si la hay. */
+  const extReq = (v: MVideo, ch: MChapter): PlayRequest => {
     const i = chapters.indexOf(ch);
-    play({
+    const r: PlayRequest = {
       url: v.url,
       headers: v.headers,
       title,
@@ -257,7 +285,21 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       poster: imageUrl || d?.imageUrl,
       key: `ext:${extId}:${ch.url}`,
       anime: e && categoryOf(e) === "jav" ? undefined : { series: title, episode: epNumber(ch.name, i, chapters.length), adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw), label: ch.name },
+      from: { ext: { extId, link, name: title, imageUrl: imageUrl || d?.imageUrl } },
+    };
+    const following = nextChapter(chapters, ch, numberIn);
+    setNext(r.key, following && {
+      label: following.name,
+      load: async () => {
+        const list = await ext.videos(extId, following.url);
+        const v2 = list?.find((x) => x.quality === v.quality) ?? list?.[0];
+        return v2 ? extReq(v2, following) : null;
+      },
     });
+    return r;
+  };
+  const playVideo = (v: MVideo, ch: MChapter) => {
+    play(extReq(v, ch));
     ui.set({ overlay: null });
   };
   /** Capítulo de manga → .cbz en su carpeta de importación (para JustSet). */
@@ -278,25 +320,56 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       setBusy(null);
     }
   };
-  const dlVideo = async (v: MVideo, ch: MChapter) => {
+  const dlVideo = async (v: MVideo, ch: MChapter, quiet = false) => {
     try {
       const nm = `${title} - ${ch.name}`;
       let url = v.url;
       // HLS (.m3u8): la app baja los trozos y los une; va directo, con el Referer de la fuente.
-      const hls = /\.m3u8|\/m3u8\//i.test(url);
-      if (!hls && v.headers && Object.keys(v.headers).length) url = await proxied(url, v.headers);
+      // La app reconoce el HLS por su contenido (aunque la URL no diga .m3u8), así que solo pasa por el
+      // proxy local un MP4 que necesite cabeceras raras (cookies, Origin); el Referer lo manda la descarga.
+      const hls = /\.m3u8|\/m3u8\/|mpegurl|hls/i.test(url + " " + (v.quality || ""));
+      const extra = Object.keys(v.headers ?? {}).filter((k) => !/^(referer|user-agent)$/i.test(k));
+      if (!hls && extra.length) url = await proxied(url, v.headers!);
       const img = imageUrl || d?.imageUrl;
       const jav = !!e && categoryOf(e) === "jav";
       await startJustSet({
-        url, poster: img, episode: ch.name, headers: hls ? v.headers : undefined,
+        url, poster: img, episode: ch.name, headers: hls || !extra.length ? v.headers : undefined,
         kind: jav ? { jav: title } : { anime: { series: title, adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw) } },
         meta: { name: title, imageUrl: img && !img.includes("127.0.0.1") ? img : d?.imageUrl, description: d?.description, genre: d?.genre ?? [], imageReferer: e?.baseUrl },
       });
-      toast(`Descargando ${nm}`, "ok");
+      if (!quiet) toast(`Descargando ${nm}`, "ok");
     } catch (x) {
+      if (quiet) throw x;
       toast(errText(x), "err");
     }
   };
+
+  /** Episodio sin elegir calidad: usa el primer vídeo directo (HLS o MP4) y, si no hay, el primero. */
+  const dlAuto = async (ch: MChapter, quiet = false) => {
+    if (!anime) return dlChapter(ch);
+    const list = await ext.videos(extId, ch.url);
+    if (!list?.length) throw new Error(`${ch.name}: la extensión no dio vídeos`);
+    const v = list.find((x) => /\.m3u8|\/m3u8\/|\.mp4/i.test(x.url)) ?? list[0];
+    await dlVideo(v, ch, quiet);
+  };
+  const dlMany = async (list: MChapter[]) => {
+    if (!list.length) return;
+    setPicking(null);
+    setBatch({ done: 0, total: list.length });
+    let fails = 0;
+    // Del más antiguo al más nuevo, de uno en uno (la cola de descargas los baja en orden).
+    for (const [k, ch] of [...list].reverse().entries()) {
+      try { await dlAuto(ch, true); } catch (x) { fails++; toast(errText(x), "err"); }
+      setBatch({ done: k + 1, total: list.length });
+    }
+    setBatch(null);
+    toast(fails ? `En cola ${list.length - fails} de ${list.length}; ${fails} fallaron` : `${list.length} ${anime ? "episodios" : "capítulos"} en la cola de descargas`, fails ? "err" : "ok");
+  };
+  const togglePick = (ch: MChapter) => setPicking((p) => {
+    const n = new Set(p ?? []);
+    n.has(ch.url) ? n.delete(ch.url) : n.add(ch.url);
+    return n;
+  });
 
   return (
     <Sheet backdrop={imageUrl || d?.imageUrl} onClose={close}>
@@ -318,21 +391,49 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
           </div>
           {err && <p className="err">{err}</p>}
           {!d && !err && <Spinner label="Preguntando a la extensión…" />}
+          {chapters.length > 0 && (
+            <div className="row ep-tools">
+              {picking ? (
+                <>
+                  <button className="btn small primary" disabled={!picking.size || !!batch} onClick={() => dlMany(chapters.filter((c) => picking.has(c.url)))}><Download size={14} /> Descargar {picking.size || ""}</button>
+                  <button className="btn small" onClick={() => setPicking(new Set(picking.size === chapters.length ? [] : chapters.map((c) => c.url)))}><CheckSquare size={14} /> {picking.size === chapters.length ? "Ninguno" : "Todos"}</button>
+                  <button className="btn small" onClick={() => setPicking(new Set(chapters.filter((c, i) => !isSeen(c, i)).map((c) => c.url)))}><EyeOff size={14} /> Sin ver</button>
+                  <button className="btn small" onClick={() => setPicking(null)}><X size={14} /> Cancelar</button>
+                </>
+              ) : (
+                <>
+                  <button className="btn small" disabled={!!batch} onClick={() => dlMany(chapters)}><Download size={14} /> Descargar todo</button>
+                  <button className="btn small" disabled={!!batch} onClick={() => setPicking(new Set())}><ListChecks size={14} /> Elegir {anime ? "episodios" : "capítulos"}</button>
+                </>
+              )}
+              {batch && <span className="muted" style={{ fontSize: 13 }}>Preparando {batch.done} de {batch.total}…</span>}
+              {aniProgress > 0 && <span className="muted" style={{ fontSize: 13, marginLeft: "auto" }}>AniList: {anime ? "episodio" : "capítulo"} {aniProgress}</span>}
+            </div>
+          )}
           <div className="episodes">
-            {chapters.map((ch, i) => (
-              <motion.div key={ch.url + i} className="episode" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 20) * 0.02 }} onClick={() => open(ch)}>
-                <div className="num">{busy === ch.url ? <div className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> : anime ? <Play size={14} /> : chapters.length - i}</div>
-                <div className="t">
-                  <div>{ch.name}</div>
-                  {ch.scanlator && <small>{ch.scanlator}</small>}
-                </div>
-                {!anime && <button className="icon-btn" title="Descargar a su PC (.cbz)" onClick={(x) => { x.stopPropagation(); dlChapter(ch); }}><Download size={15} /></button>}
-              </motion.div>
-            ))}
+            {chapters.map((ch, i) => {
+              const done = isSeen(ch, i);
+              const picked = picking?.has(ch.url);
+              return (
+                <motion.div key={ch.url + i} className={`episode ${done ? "seen" : ""} ${picked ? "picked" : ""}`} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 20) * 0.02 }} onClick={() => (picking ? togglePick(ch) : open(ch))}>
+                  <div className="num">{picking ? (picked ? <CheckSquare size={16} /> : <Square size={16} />) : busy === ch.url ? <div className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> : done ? <Check size={15} /> : anime ? <Play size={14} /> : chapters.length - i}</div>
+                  <div className="t">
+                    <div>{ch.name}</div>
+                    {(ch.scanlator || done) && <small>{[done && "Visto", ch.scanlator].filter(Boolean).join(" · ")}</small>}
+                  </div>
+                  {!picking && (
+                    <>
+                      <button className="icon-btn" title={done ? "Marcar como no visto" : "Marcar como visto"} onClick={(x) => { x.stopPropagation(); markWatched(epKey(ch), !seen[epKey(ch)] && !done); }}>{done ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                      <button className="icon-btn" title={anime ? "Descargar" : "Descargar a su PC (.cbz)"} onClick={(x) => { x.stopPropagation(); dlAuto(ch).then(() => {}, (err) => toast(errText(err), "err")); }}><Download size={15} /></button>
+                    </>
+                  )}
+                </motion.div>
+              );
+            })}
           </div>
         </div>
       </div>
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {videos && (
           <motion.div className="overlay" style={{ alignItems: "center" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setVideos(null)}>
             <motion.div className="panel" style={{ width: 460, background: "var(--bg2)" }} initial={{ scale: 0.94 }} animate={{ scale: 1 }} onClick={(x) => x.stopPropagation()}>
@@ -350,7 +451,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </Sheet>
   );
 }

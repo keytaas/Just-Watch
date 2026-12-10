@@ -13,7 +13,7 @@ final class JSExtensionEngine: @unchecked Sendable {
             case .load(let m): "No se pudo cargar la extensión: \(m)"
             case .js(let m): m
             case .badResult: "La extensión devolvió algo inesperado."
-            case .blocked: "Contenido bloqueado por el filtro de JustWatch."
+            case .blocked: "Contenido bloqueado por el filtro de Just-Play."
             }
         }
     }

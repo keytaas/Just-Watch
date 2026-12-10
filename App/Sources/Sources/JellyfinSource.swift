@@ -42,14 +42,16 @@ final class JellyfinSource: MediaSource {
         var req = URLRequest(url: comps.url!)
         req.httpMethod = method
         req.timeoutInterval = 30
-        req.setValue(authHeader, forHTTPHeaderField: "X-Emby-Authorization")
-        if let token { req.setValue(token, forHTTPHeaderField: "X-Emby-Token") }
+        // Jellyfin nuevo (10.11+) solo lee la cabecera Authorization: X-Emby-Authorization, X-Emby-Token y
+        // `api_key` son la forma antigua y, si no, responde 400 al iniciar sesión. La sesión va dentro (Token="…").
+        req.setValue(authHeader, forHTTPHeaderField: "Authorization")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse {
+            if let d = http.value(forHTTPHeaderField: "Date"), let date = Self.httpDate.date(from: d) { serverDate = date }
             if http.statusCode == 401 { throw SourceError.unauthorized }
             if !(200..<300).contains(http.statusCode) { throw SourceError.http(http.statusCode) }
         }
@@ -77,6 +79,65 @@ final class JellyfinSource: MediaSource {
         }
     }
 
+    // MARK: Sincronización con el PC
+    // Un documento en las preferencias de pantalla propias de la app, que solo ve este usuario
+    // («client» admite como mucho 32 letras). Formato en Sync/SyncCenter.swift.
+
+    private static let syncID = "justwatch-sync"
+    /// Hora del servidor en la última respuesta (para no depender del reloj del iPhone).
+    private(set) var serverDate: Date?
+
+    private static let httpDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f
+    }()
+
+    /// Inicia sesión si hace falta y devuelve el id del usuario (el mismo en todos los equipos).
+    func syncUserID() async throws -> String {
+        try await login()
+        guard let userID else { throw SourceError.unauthorized }
+        return userID
+    }
+
+    /// Olvida la sesión (p. ej. tras un 401) para volver a entrar la próxima vez.
+    func resetSession() {
+        token = nil
+        userID = nil
+    }
+
+    func loadSyncData() async throws -> String? {
+        let uid = try await syncUserID()
+        let json = try await request("DisplayPreferences/\(Self.syncID)", ["userId": uid, "client": Self.syncID])
+        return J.dict(J.dict(json)?["CustomPrefs"])?["data"] as? String
+    }
+
+    func saveSyncData(_ data: String) async throws {
+        let uid = try await syncUserID()
+        _ = try await request("DisplayPreferences/\(Self.syncID)", ["userId": uid, "client": Self.syncID], method: "POST", body: [
+            "CustomPrefs": ["data": data],
+            "SortBy": "SortName",
+            "SortOrder": "Ascending",
+            "ScrollDirection": "Horizontal",
+            "ShowBackdrop": false,
+            "ShowSidebar": false,
+            "RememberIndexing": false,
+            "RememberSorting": false,
+            "PrimaryImageHeight": 0,
+            "PrimaryImageWidth": 0,
+            "Client": Self.syncID,
+        ])
+    }
+
+    /// Cambia el servidor de una imagen de Jellyfin por el de esta fuente (cada equipo puede usar otra dirección).
+    func rebase(_ s: String?) -> URL? {
+        guard let s else { return nil }
+        if let r = s.range(of: "/Items/") { return URL(string: base.absoluteString + s[r.lowerBound...]) }
+        return URL(string: s)
+    }
+
     private func image(_ id: String, _ type: String, tag: String?) -> URL? {
         guard let tag else { return nil }
         let small = DataSaver.active   // ahorro de datos: portadas más pequeñas
@@ -87,9 +148,9 @@ final class JellyfinSource: MediaSource {
         guard let token else { return nil }
         let saver = DataSaver.active   // ahorro de datos: audio a 128 kbps, vídeo a ~480p y 1.5 Mbps
         if type == "Audio" {
-            return URL(string: base.absoluteString + "/Audio/\(id)/universal?api_key=\(token)&UserId=\(userID ?? "")&DeviceId=\(Self.deviceID)&Container=mp3,aac,m4a,flac,alac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac&MaxStreamingBitrate=\(saver ? 128_000 : 320_000)")
+            return URL(string: base.absoluteString + "/Audio/\(id)/universal?ApiKey=\(token)&UserId=\(userID ?? "")&DeviceId=\(Self.deviceID)&Container=mp3,aac,m4a,flac,alac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac&MaxStreamingBitrate=\(saver ? 128_000 : 320_000)")
         }
-        return URL(string: base.absoluteString + "/Videos/\(id)/master.m3u8?api_key=\(token)&MediaSourceId=\(id)&DeviceId=\(Self.deviceID)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MaxStreamingBitrate=\(saver ? 1_500_000 : 40_000_000)&RequireAvc=false" + (saver ? "&MaxWidth=854&MaxHeight=480" : ""))
+        return URL(string: base.absoluteString + "/Videos/\(id)/master.m3u8?ApiKey=\(token)&MediaSourceId=\(id)&DeviceId=\(Self.deviceID)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MaxStreamingBitrate=\(saver ? 1_500_000 : 40_000_000)&RequireAvc=false" + (saver ? "&MaxWidth=854&MaxHeight=480" : ""))
     }
 
     private func item(_ d: [String: Any], category: String?) -> MediaItem? {

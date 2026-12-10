@@ -45,7 +45,7 @@ export function AniListPage() {
         <div className="eyebrow">● AniList</div>
         <h1 className="page-title">Mi anime</h1>
         <Empty icon="(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧" title="Conecte AniList">
-          <span style={{ maxWidth: 480 }}>Cada vez que termine un episodio de anime, JustWatch lo marcará en su lista.</span>
+          <span style={{ maxWidth: 480 }}>Cada vez que termine un episodio de anime, Just-Play lo marcará en su lista.</span>
           {s.anilistClientId ? (
             <button className="btn primary" onClick={() => anilistLogin(s.anilistClientId).catch((e) => toast(errText(e), "err"))}><LogIn size={16} /> Iniciar sesión con AniList</button>
           ) : (

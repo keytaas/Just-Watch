@@ -69,7 +69,7 @@ final class AppModel {
 
     // MARK: Fuentes
 
-    private func provider(for config: SourceConfig) -> MediaSource? {
+    func provider(for config: SourceConfig) -> MediaSource? {
         if let p = providers[config.id] { return p }
         let p = try? SourceFactory.make(config, password: Keychain.get(config.passwordKey))
         providers[config.id] = p
@@ -93,6 +93,7 @@ final class AppModel {
         Keychain.delete(config.passwordKey)
         favorites.removeAll { $0.sourceID == config.id }
         progress.removeAll { $0.item.sourceID == config.id }
+        SyncCenter.shared.forget(source: config.id)
         Task { await refresh(force: true) }
     }
 
@@ -251,8 +252,13 @@ final class AppModel {
     func isFavorite(_ item: MediaItem) -> Bool { favorites.contains { $0.id == item.id } }
 
     func toggleFavorite(_ item: MediaItem) {
-        if let i = favorites.firstIndex(where: { $0.id == item.id }) { favorites.remove(at: i) }
-        else { favorites.insert(item, at: 0) }
+        if let i = favorites.firstIndex(where: { $0.id == item.id }) {
+            favorites.remove(at: i)
+            SyncCenter.shared.noteFavorite(item, removed: true)
+        } else {
+            favorites.insert(item, at: 0)
+            SyncCenter.shared.noteFavorite(item, removed: false)
+        }
     }
 
     func progressEntry(for key: String) -> ProgressEntry? { progress.first { $0.key == key } }
@@ -262,12 +268,19 @@ final class AppModel {
         if let a = request.anime, position / duration > 0.85 {
             AniList.shared.track(title: a.series, number: a.episode, type: .anime)
         }
+        SyncCenter.shared.noteProgress(request, position: position, duration: duration)
         progress.removeAll { $0.key == request.key }
         if position / duration > 0.95 { return }
         progress.insert(ProgressEntry(key: request.key, item: request.item, url: request.url, title: request.title,
                                       subtitle: request.subtitle, position: position, duration: duration, updatedAt: .now,
                                       headers: request.headers.isEmpty ? nil : request.headers, anime: request.anime), at: 0)
         if progress.count > 40 { progress.removeLast(progress.count - 40) }
+    }
+
+    /// «Quitar» de Continuar viendo (también en el PC si se sincroniza).
+    func removeProgress(_ entry: ProgressEntry) {
+        progress.removeAll { $0.key == entry.key }
+        SyncCenter.shared.noteRemoved(entry)
     }
 
     var continueWatching: [ProgressEntry] { progress.filter { !isHidden($0.item) } }
@@ -308,8 +321,13 @@ final class AppModel {
 
     func toggleExtFavorite(_ e: ExtensionInfo, _ it: ExtItem) {
         let entry = SavedEntry.ext(e, it)
-        if let i = extFavorites.firstIndex(where: { $0.id == entry.id }) { extFavorites.remove(at: i) }
-        else { extFavorites.insert(entry, at: 0) }
+        if let i = extFavorites.firstIndex(where: { $0.id == entry.id }) {
+            extFavorites.remove(at: i)
+            SyncCenter.shared.noteExtFavorite(entry, removed: true)
+        } else {
+            extFavorites.insert(entry, at: 0)
+            SyncCenter.shared.noteExtFavorite(entry, removed: false)
+        }
     }
 
     /// Si una entrada guardada debe ocultarse (contenido +18 bloqueado).

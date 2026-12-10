@@ -1,5 +1,9 @@
 # Just-Play
 
+> La app se llama **Just-Play** (icono, ventanas, releases e instaladores). «JustWatch» queda solo en nombres internos
+> (este repo, el proyecto de Xcode, los identificadores) y en las carpetas de descarga `Importar/JustWatch/…` que ordena
+> JustSet: no cambiarlos, o se pierden los datos guardados y el importador de la ASUS deja de encontrar los archivos.
+
 App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en apartados: **Anime, H, Manga, Películas, Series, TV en vivo**.
 
 ## Qué hace ya
@@ -15,6 +19,12 @@ App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en a
   desde Ajustes. Vídeo a ~480p, música en calidad baja, manga ligero, portadas pequeñas y sin precargar las siguientes canciones.
 - **Manga perezoso:** si una fuente da `{url, lazy: true}` en `getPageList`, la app pide cada imagen a su `getImageUrl` al llegar
   a ella, en vez de abrir todo el capítulo al elegirlo. Las fuentes lo saben por la variable `JW_LAZY_PAGES` del entorno.
+- **Siguiente episodio y saltar opening** (iPhone y escritorio): al acabar un episodio empieza el siguiente tras 5 s, y en anime
+  salen «Saltar opening/ending» con los tiempos de AniSkip (`AniList/AniSkip.swift`, `desktop/src/lib/nextup.ts`).
+- **Sincronización iPhone ↔ PC por Jellyfin** (`Sync/SyncCenter.swift`, `desktop/src/lib/sync.ts`): «Continuar viendo» y
+  «Mi lista» de Jellyfin, Xtream y las fuentes integradas se guardan en un documento de las preferencias de pantalla del
+  usuario de Jellyfin (`DisplayPreferences/justwatch-sync`). Hace falta el mismo usuario de Jellyfin en los dos equipos.
+  Gana lo más reciente (con la hora del servidor) y los enlaces de Jellyfin/Xtream los rehace cada equipo con su sesión.
 
 ## Música (antes JustListen)
 
@@ -40,7 +50,7 @@ descomprimen en Jellyfin, AniList y YouTube Music. Ver [desktop/README.md](deskt
 
 ## Obtener el .ipa
 
-Cada push compila en GitHub Actions (macOS) y publica `JustWatch.ipa` (sin firmar) en **Releases** como `build-N`, para descargarlo directo desde el iPhone.
+Cada push compila en GitHub Actions (macOS) y publica `JustPlay.ipa` (sin firmar) en **Releases** como `build-N`, para descargarlo directo desde el iPhone.
 
 Instálalo con Sideloadly, AltStore, SideStore o TrollStore, que lo firman con tu cuenta.
 

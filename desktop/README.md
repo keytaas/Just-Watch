@@ -1,4 +1,4 @@
-# JustWatch para escritorio (Windows y Mac)
+# Just-Play para escritorio (Windows y Mac)
 
 La misma app que en el iPhone, hecha con **Tauri 2** (Rust) y una interfaz React animada.
 Un solo código genera el instalador de Windows (`.msi` / `.exe`) y el de Mac (`.dmg`).

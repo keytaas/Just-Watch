@@ -60,7 +60,7 @@ struct ExploreHub: View {
                 case (.video, true): TypeBrowser(title: "JAV", sections: [.jav], extCategories: [.jav], colors: current.adultColors)
                 case (.anime, false): TypeBrowser(title: "Anime", sections: [.anime], extCategories: [.anime], colors: current.colors)
                 case (.anime, true): TypeBrowser(title: "Hentai", sections: [.hentai], extCategories: [.hentai], colors: current.adultColors)
-                case (.manga, false): TypeBrowser(title: "Manga", sections: [], extCategories: [], colors: current.colors, manga: true)
+                case (.manga, false): TypeBrowser(title: "Manga", sections: [], extCategories: [.mangaGeneral], colors: current.colors, manga: true)
                 case (.manga, true): TypeBrowser(title: "Hentai manga", sections: [], extCategories: [.manga], colors: current.adultColors, adultOnly: true)
                 }
             }
@@ -184,7 +184,7 @@ struct TypeBrowser: View {
     private var adult: Bool { adultOnly || sections.contains(where: \.isAdult) }
     private var locked: Bool { adult && model.lockAdult && !model.adultUnlocked }
     private var exts: [ExtensionInfo] {
-        extCategories.filter { $0 == .anime || model.adultAccessible }.flatMap { ExtensionHub.shared.extensions(in: $0) }
+        extCategories.filter { $0 == .anime || $0 == .mangaGeneral || model.adultAccessible }.flatMap { ExtensionHub.shared.extensions(in: $0) }
     }
     private var cats: [MediaCategory] { sections.flatMap { model.categories(in: $0) } }
     private var mangaLists: [MangaList] {
@@ -237,7 +237,7 @@ struct TypeBrowser: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if manga { MangaHomeView(showsSearch: false, includeAdult: false) }
-                if !exts.isEmpty { BuiltinSourcesBlock(categories: extCategories.filter { $0 == .anime || model.adultAccessible }) }
+                if !exts.isEmpty { BuiltinSourcesBlock(categories: extCategories.filter { $0 == .anime || $0 == .mangaGeneral || model.adultAccessible }) }
                 if !cats.isEmpty {
                     Text(exts.isEmpty && !manga ? "Categorías" : "De sus servidores").font(.title3.bold()).padding(.horizontal)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
@@ -504,7 +504,7 @@ struct PanelSearchResults: View {
                     }
                 }
             }
-            for cat in extCategories where cat == .anime || model.adultAccessible {
+            for cat in extCategories where cat == .anime || cat == .mangaGeneral || model.adultAccessible {
                 for e in ExtensionHub.shared.extensions(in: cat) {
                     group.addTask { @MainActor in
                         guard let r = try? await ExtensionHub.shared.page(e, mode: "search", query: q, page: 1), !r.items.isEmpty else { return }
@@ -556,6 +556,6 @@ struct GlobalSearchView: View {
     }
 
     private var cats: [ExtensionInfo.Category] {
-        model.adultAccessible ? [.anime, .hentai, .jav, .manga] : [.anime]
+        model.adultAccessible ? [.anime, .mangaGeneral, .hentai, .jav, .manga] : [.anime, .mangaGeneral]
     }
 }

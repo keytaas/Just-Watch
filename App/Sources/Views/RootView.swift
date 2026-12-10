@@ -24,8 +24,16 @@ struct RootView: View {
             withAnimation(.smooth(duration: 0.6)) { showSplash = false }
         }
         .task { await model.refresh() }
+        .task {
+            SyncCenter.shared.attach(model)
+            await SyncCenter.shared.syncNow()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model.adultUnlocked = false }
+            if phase == .background {
+                model.adultUnlocked = false
+                SyncCenter.shared.flush()
+            }
+            if phase == .active { SyncCenter.shared.wake() }
         }
     }
 }

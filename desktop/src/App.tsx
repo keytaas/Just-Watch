@@ -1,11 +1,14 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, Clapperboard, Download, Flame, Home, Music2, Puzzle, Radio, Settings, Sparkles, Star, Tv, Film, Heart, Grid2x2, Library, Search } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ExtDetail, ItemDetail, Reader } from "./components/Detail";
 import { Player } from "./components/Player";
+import { MusicBar } from "./components/MusicBar";
+import { toggle as toggleMusic, useMusic } from "./lib/musicplayer";
 import { SECTIONS, type SectionId } from "./lib/catalog";
 import { downloads } from "./lib/native";
 import { settings } from "./lib/store";
+import { startSync } from "./lib/sync";
 import { go, ui, type Page } from "./lib/ui";
 import { AniListPage } from "./pages/AniList";
 import { HomePage, SectionPage } from "./pages/Catalog";
@@ -88,12 +91,16 @@ function CurrentPage({ page }: { page: Page }) {
 
 export function App() {
   useGlobalShortcut();
+  useEffect(startSync, []);
   const { page, player, overlay, toasts } = ui.use();
+  const music = useMusic();
+  // Al abrir un vídeo, la música se pausa.
+  useEffect(() => { if (player && music.playing) toggleMusic(); }, [player?.key]);
   return (
     <div className="app">
       <div className="backdrop-glow" />
       <Sidebar />
-      <main className="main">
+      <main className={`main ${music.index >= 0 ? "has-music" : ""}`}>
         <AnimatePresence mode="wait">
           <motion.div key={JSON.stringify(page)}>
             <CurrentPage page={page} />
@@ -105,6 +112,7 @@ export function App() {
         {overlay?.kind === "ext" && <ExtDetail key="ext" {...overlay} />}
         {overlay?.kind === "reader" && <Reader key="reader" {...overlay} />}
       </AnimatePresence>
+      <MusicBar />
       <AnimatePresence>{player && <Player key={player.key} req={player} />}</AnimatePresence>
       <div className="toasts">
         <AnimatePresence>

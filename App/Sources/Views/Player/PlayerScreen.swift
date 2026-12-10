@@ -9,9 +9,15 @@ final class PlayerController {
     var failed = false
     var failureReason: String?
     var isBuffering = true
+    /// Posición y duración, al medio segundo (para «Saltar opening» y «Siguiente episodio»).
+    var time: Double = 0
+    var duration: Double = 0
+    /// El vídeo llegó al final.
+    var ended = false
 
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var lastReport = Date.distantPast
     @ObservationIgnored var onProgress: (@MainActor (Double, Double) -> Void)?
 
     /// Contenedores que AVPlayer no sabe abrir.
@@ -20,6 +26,10 @@ final class PlayerController {
     func start(_ request: PlaybackRequest, force: Bool = false) {
         failed = false
         failureReason = nil
+        ended = false
+        time = 0
+        duration = 0
+        isBuffering = true
         let ext = request.fileExtension
         if !force && !request.isLive && Self.unsupported.contains(ext) {
             failed = true
@@ -55,14 +65,34 @@ final class PlayerController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] s in self?.isBuffering = (s == .waitingToPlayAtSpecifiedRate) }
             .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.reportProgress()
+                self?.ended = true
+            }
+            .store(in: &cancellables)
 
         player.replaceCurrentItem(with: item)
         player.play()
 
         if let timeObserver { player.removeTimeObserver(timeObserver) }
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1), queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.reportProgress() }
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { self?.tick(t.seconds) }
         }
+    }
+
+    private func tick(_ seconds: Double) {
+        if seconds.isFinite { time = seconds }
+        if let d = player.currentItem?.duration.seconds, d.isFinite { duration = d }
+        if Date().timeIntervalSince(lastReport) >= 5 {
+            lastReport = Date()
+            reportProgress()
+        }
+    }
+
+    func seek(to seconds: Double) {
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func reportProgress() {
@@ -100,26 +130,36 @@ struct PlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State private var controller = PlayerController()
+    /// Lo que suena ahora: cambia al pasar al episodio siguiente.
+    @State private var current: PlaybackRequest?
+    @State private var skips: [AniSkip.Interval] = []
+    /// Segundos que faltan para empezar el siguiente episodio (al acabar este).
+    @State private var countdown: Int?
+    @State private var countdownTask: Task<Void, Never>?
+    @State private var loadingNext = false
+    @State private var nextError: String?
+
+    private var playing: PlaybackRequest { current ?? request }
 
     /// La petición con las cabeceras que pida su fuente (WebDAV, etc.).
-    private var effectiveRequest: PlaybackRequest {
-        guard request.headers.isEmpty else { return request }
-        var r = request
-        r.headers = model.playbackHeaders(for: request.item)
-        return r
+    private func effective(_ r: PlaybackRequest) -> PlaybackRequest {
+        guard r.headers.isEmpty else { return r }
+        var x = r
+        x.headers = model.playbackHeaders(for: r.item)
+        return x
     }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if controller.failed {
-                ExternalPlayerPanel(request: request, reason: controller.failureReason) {
-                    controller.start(effectiveRequest, force: true)
+                ExternalPlayerPanel(request: playing, reason: controller.failureReason) {
+                    controller.start(effective(playing), force: true)
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.95)))
             } else {
                 VideoPlayerView(player: controller.player).ignoresSafeArea()
-                if controller.isBuffering {
+                if controller.isBuffering || loadingNext {
                     ProgressView().tint(.white).scaleEffect(1.5).allowsHitTesting(false)
                 }
             }
@@ -135,16 +175,144 @@ struct PlayerScreen: View {
             .padding()
             .opacity(controller.failed ? 1 : 0.85)
         }
+        .overlay(alignment: .bottomTrailing) {
+            if !controller.failed {
+                actions
+                    .padding(.trailing, 24)
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
         .animation(.smooth, value: controller.failed)
+        .animation(.snappySpring, value: actionID)
         .statusBarHidden()
         .onAppear {
             NotificationCenter.default.post(name: .videoPlaybackWillStart, object: nil)
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            let req = request
-            controller.onProgress = { [weak model] pos, dur in model?.saveProgress(req, position: pos, duration: dur) }
-            controller.start(effectiveRequest)
+            begin(request)
         }
-        .onDisappear { controller.stop() }
+        .onChange(of: controller.ended) { _, ended in
+            if ended { endReached() }
+        }
+        .onDisappear {
+            countdownTask?.cancel()
+            controller.stop()
+            SyncCenter.shared.soon()   // lo visto llega al PC en unos segundos
+        }
+        .alert("Siguiente episodio", isPresented: Binding(get: { nextError != nil }, set: { if !$0 { nextError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(nextError ?? "") }
+    }
+
+    // MARK: Botones de opening / siguiente
+
+    private var opening: AniSkip.Interval? {
+        skips.first { $0.kind == .opening && $0.contains(controller.time) }
+    }
+
+    private var ending: AniSkip.Interval? {
+        skips.first { $0.kind == .ending && $0.contains(controller.time) }
+    }
+
+    /// Últimos 30 s cuando AniSkip no sabe dónde empieza el ending.
+    private var nearEnd: Bool {
+        controller.duration > 120 && controller.time > controller.duration - 30 && !skips.contains { $0.kind == .ending }
+    }
+
+    /// Qué botón toca (para animar el cambio).
+    private var actionID: String {
+        if countdown != nil { return "cuenta" }
+        if opening != nil { return "op" }
+        if playing.next != nil, ending != nil || nearEnd { return "sig" }
+        if ending != nil { return "ed" }
+        return ""
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let countdown, let next = playing.next {
+            VStack(alignment: .trailing, spacing: 10) {
+                Text("Siguiente: \(next.label) en \(countdown) s").font(.subheadline.weight(.semibold))
+                HStack(spacing: 10) {
+                    Button("Cancelar") { cancelCountdown() }
+                        .buttonStyle(.bordered).tint(.white)
+                    Button { goNext() } label: { Label("Ver ahora", systemImage: "play.fill") }
+                        .buttonStyle(.borderedProminent).tint(Theme.accent)
+                }
+            }
+            .padding(14)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else if let op = opening {
+            pill("Saltar opening", "forward.fill") { controller.seek(to: op.end) }
+        } else if let next = playing.next, ending != nil || nearEnd {
+            pill("Siguiente: \(next.label)", "forward.end.fill") { goNext() }
+        } else if let ed = ending {
+            pill("Saltar ending", "forward.fill") { controller.seek(to: ed.end) }
+        }
+    }
+
+    private func pill(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.bold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.35)))
+        }
+        .buttonStyle(PressableStyle())
+        .foregroundStyle(.white)
+    }
+
+    // MARK: Episodio actual y siguiente
+
+    private func begin(_ r: PlaybackRequest) {
+        skips = []
+        controller.onProgress = { [weak model] pos, dur in model?.saveProgress(r, position: pos, duration: dur) }
+        controller.start(effective(r))
+        if let a = r.anime {
+            Task {
+                let found = await AniSkip.intervals(series: a.series, episode: a.episode)
+                if playing.key == r.key { skips = found }
+            }
+        }
+    }
+
+    private func endReached() {
+        guard playing.next != nil, countdown == nil, !loadingNext else { return }
+        countdown = 5
+        countdownTask = Task {
+            while let c = countdown, c > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                countdown = c - 1
+            }
+            if !Task.isCancelled { goNext() }
+        }
+    }
+
+    private func cancelCountdown() {
+        countdownTask?.cancel()
+        countdown = nil
+    }
+
+    private func goNext() {
+        guard let up = playing.next, !loadingNext else { return }
+        cancelCountdown()
+        loadingNext = true
+        controller.reportProgress()
+        Task {
+            defer { loadingNext = false }
+            do {
+                guard let n = try await up.load() else {
+                    nextError = "No se encontró el siguiente episodio."
+                    return
+                }
+                current = n
+                begin(n)
+            } catch {
+                nextError = error.localizedDescription
+            }
+        }
     }
 }
 

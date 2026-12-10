@@ -28,6 +28,9 @@ final class AniList {
         didSet { Store.save(links, key: "anilist.links.v1") }
     }
     @ObservationIgnored private var done: Set<String> = []
+    @ObservationIgnored private var malIDs: [String: Int] = Store.load([String: Int].self, key: "anilist.mal.v1") ?? [:] {
+        didSet { Store.save(malIDs, key: "anilist.mal.v1") }
+    }
 
     private var token: String? { Keychain.get(Self.tokenKey) }
 
@@ -79,26 +82,66 @@ final class AniList {
         return (json["data"] as? [String: Any]) ?? [:]
     }
 
+    /// Temporada escrita en el título («S3», «Temporada 2», «2nd Season»…), o 0.
+    static func season(in t: String) -> Int {
+        for p in [#"(?i)(?:\bs|temporada|season)\s*(\d+)\b"#, #"(?i)\b(\d+)(?:st|nd|rd|th)\s+season"#] {
+            if let r = t.range(of: p, options: .regularExpression),
+               let n = t[r].range(of: #"\d+"#, options: .regularExpression) { return Int(t[r][n]) ?? 0 }
+        }
+        return 0
+    }
+
+    /// Título limpio para buscar en AniList: sin idioma del doblaje ni etiquetas, y la temporada como «Season N».
+    static func searchTitle(_ t: String) -> String {
+        var s = t
+        for p in [#"\[[^\]]*\]|\([^)]*\)"#,
+                  #"(?i)\b(audio\s+)?(latino|castellano|español|espanol|japon[eé]s)\b"#,
+                  #"(?i)\b(sub(titulado)?|dub(lado)?|sin censura|uncensored|hd|fhd|1080p|720p)\b"#,
+                  #"(?i)(?:\bs|temporada|season)\s*\d+\b|\b\d+(?:st|nd|rd|th)\s+season"#,
+                  #"(?i)(cap[ií]tulo|episodio|episode|ep)\s*\d+"#] {
+            s = s.replacingOccurrences(of: p, with: " ", options: .regularExpression)
+        }
+        s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        let n = season(in: t)
+        if n > 1 { s += " Season \(n)" }
+        return s.isEmpty ? t : s
+    }
+
+    /// Clave para recordar el enlace (cada temporada por separado).
     static func normalize(_ t: String) -> String {
-        var s = t.lowercased()
-        s = s.replacingOccurrences(of: #"\[[^\]]*\]|\([^)]*\)"#, with: " ", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"(temporada|season|cap[ií]tulo|episodio|episode|ep|vol(umen)?)\s*\d+"#, with: " ", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"[^a-z0-9áéíóúñ]+"#, with: " ", options: .regularExpression)
-        return s.trimmingCharacters(in: .whitespaces)
+        searchTitle(t).lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9áéíóúñ]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
     }
 
     /// Busca (una vez) a qué obra de AniList corresponde un título local.
     func link(for title: String, type: MediaType) async throws -> Link? {
-        let key = "\(type.rawValue):\(Self.normalize(title))"
+        let key = "v2:\(type.rawValue):\(Self.normalize(title))"
         if let l = links[key] { return l }
-        let d = try await gql("query($q:String,$t:MediaType){ Page(perPage:1){ media(search:$q,type:$t){ id episodes chapters title { romaji english } } } }",
-                              ["q": title, "t": type.rawValue])
-        guard let m = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first, let id = m["id"] as? Int else { return nil }
+        let q = "query($q:String,$t:MediaType){ Page(perPage:1){ media(search:$q,type:$t){ id episodes chapters title { romaji english } } } }"
+        var d = try await gql(q, ["q": Self.searchTitle(title), "t": type.rawValue])
+        var found = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first
+        if found == nil, Self.searchTitle(title) != title {
+            d = try await gql(q, ["q": title, "t": type.rawValue])
+            found = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first
+        }
+        guard let m = found, let id = m["id"] as? Int else { return nil }
         let t = (m["title"] as? [String: Any])
         let l = Link(id: id, title: (t?["english"] as? String) ?? (t?["romaji"] as? String) ?? title,
                      total: (m["episodes"] as? Int) ?? (m["chapters"] as? Int))
         links[key] = l
         return l
+    }
+
+    /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.
+    func malID(for title: String) async throws -> Int? {
+        let key = Self.normalize(title)
+        if let id = malIDs[key] { return id }
+        guard let l = try await link(for: title, type: .anime) else { return nil }
+        let d = try await gql("query($m:Int){ Media(id:$m){ idMal } }", ["m": l.id])
+        guard let id = (d["Media"] as? [String: Any])?["idMal"] as? Int else { return nil }
+        malIDs[key] = id
+        return id
     }
 
     /// Marca el episodio/capítulo `number` si es mayor que el progreso actual en AniList.

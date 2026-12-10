@@ -19,13 +19,14 @@ const DEVICE = (() => {
 const jfSessions = new Map<string, Promise<{ token: string; user: string }>>();
 const jfBase = (s: Jelly) => trimEnd(withScheme(s.server, "http://"));
 const jfAuth = (token?: string) =>
-  `MediaBrowser Client="JustWatch", Device="Escritorio", DeviceId="${DEVICE}", Version="1.0"${token ? `, Token="${token}"` : ""}`;
+  `MediaBrowser Client="Just-Play", Device="Escritorio", DeviceId="${DEVICE}", Version="1.0"${token ? `, Token="${token}"` : ""}`;
 
 async function jfCall(s: Jelly, path: string, q: Record<string, string> = {}, token?: string, body?: unknown) {
   const url = `${jfBase(s)}/${path}${Object.keys(q).length ? "?" + new URLSearchParams(q) : ""}`;
   const r = await fetch(url, {
     method: body ? "POST" : "GET",
-    headers: { "X-Emby-Authorization": jfAuth(token), ...(token ? { "X-Emby-Token": token } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
+    // Jellyfin nuevo (10.11+) solo lee Authorization (con la sesión dentro); X-Emby-* y `api_key` ya no.
+    headers: { Authorization: jfAuth(token), ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     connectTimeout: 15000,
   });
@@ -55,8 +56,8 @@ export function jfLogin(s: Jelly) {
 
 function jfStream(s: Jelly, token: string, id: string, type: string) {
   const b = jfBase(s);
-  if (type === "Audio") return `${b}/Audio/${id}/universal?api_key=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac`;
-  return `${b}/Videos/${id}/master.m3u8?api_key=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=40000000`;
+  if (type === "Audio") return `${b}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac`;
+  return `${b}/Videos/${id}/master.m3u8?ApiKey=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=40000000`;
 }
 
 function jfItem(s: Jelly, token: string, d: Record<string, any>, categoryId?: string): Item {
@@ -133,6 +134,57 @@ export async function jfDetail(s: Jelly, item: Item): Promise<Detail> {
 export async function jfTest(s: Jelly) {
   jfSessions.delete(s.id);
   await jfLogin(s);
+}
+
+/** Olvida la sesión (p. ej. tras un 401) para volver a entrar la próxima vez. */
+export const jfForget = (s: Jelly) => jfSessions.delete(s.id);
+
+/** Enlace de reproducción de un elemento con la sesión de este equipo. */
+export async function jfPlayUrl(s: Jelly, id: string, type = "Video") {
+  const { token } = await jfLogin(s);
+  return jfStream(s, token, id, type);
+}
+
+/** Cambia el servidor de una imagen de Jellyfin por el de esta fuente (cada equipo puede usar otra dirección). */
+export function jfRebase(s: Jelly, url?: string) {
+  const i = url?.indexOf("/Items/") ?? -1;
+  return url && i >= 0 ? jfBase(s) + url.slice(i) : url;
+}
+
+// Sincronización con el iPhone: un documento en las preferencias de pantalla propias de la app,
+// que solo ve este usuario de Jellyfin («client» admite como mucho 32 letras).
+const SYNC_ID = "justwatch-sync";
+
+/** Lee el documento de sincronización y la hora del servidor (para no depender del reloj del PC). */
+export async function jfSyncLoad(s: Jelly): Promise<{ data?: string; date?: number }> {
+  const { token, user } = await jfLogin(s);
+  const r = await fetch(`${jfBase(s)}/DisplayPreferences/${SYNC_ID}?${new URLSearchParams({ userId: user, client: SYNC_ID })}`, {
+    method: "GET",
+    headers: { Authorization: jfAuth(token) },
+    connectTimeout: 15000,
+  });
+  if (r.status === 401) throw new Error("Jellyfin: usuario, contraseña o clave incorrectos");
+  if (!r.ok) throw new Error(`Jellyfin respondió ${r.status}`);
+  const d = (await r.json()) as { CustomPrefs?: Record<string, string | null> };
+  const date = Date.parse(r.headers.get("date") ?? "");
+  return { data: d.CustomPrefs?.data ?? undefined, date: Number.isNaN(date) ? undefined : date };
+}
+
+export async function jfSyncSave(s: Jelly, data: string) {
+  const { token, user } = await jfLogin(s);
+  await jfCall(s, `DisplayPreferences/${SYNC_ID}`, { userId: user, client: SYNC_ID }, token, {
+    CustomPrefs: { data },
+    SortBy: "SortName",
+    SortOrder: "Ascending",
+    ScrollDirection: "Horizontal",
+    ShowBackdrop: false,
+    ShowSidebar: false,
+    RememberIndexing: false,
+    RememberSorting: false,
+    PrimaryImageHeight: 0,
+    PrimaryImageWidth: 0,
+    Client: SYNC_ID,
+  });
 }
 
 // ---------- Stremio ----------

@@ -108,12 +108,29 @@ struct PlaybackRequest: Identifiable, Hashable {
     var headers: [String: String] = [:]
     /// Para AniList: serie y número de episodio (solo anime).
     var anime: AnimeRef? = nil
+    /// Cómo pedir el episodio siguiente (lo pone la ficha). El reproductor lo usa al acabar o con «Siguiente episodio».
+    var next: NextUp? = nil
 
     var isLive: Bool { item.kind == .live }
     var fileExtension: String { url.pathExtension.lowercased() }
 }
 
 struct AnimeRef: Hashable, Codable { var series: String; var episode: Int }
+
+/// El episodio siguiente de una serie, que se pide solo cuando hace falta (en las extensiones hay que resolver su vídeo).
+/// Cada petición que devuelve `load` trae a su vez su propio `next`, así que se puede seguir episodio tras episodio.
+final class NextUp: Hashable {
+    let label: String
+    let load: @MainActor () async throws -> PlaybackRequest?
+
+    init(label: String, load: @escaping @MainActor () async throws -> PlaybackRequest?) {
+        self.label = label
+        self.load = load
+    }
+
+    static func == (a: NextUp, b: NextUp) -> Bool { a === b }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
 
 struct ProgressEntry: Codable, Hashable, Identifiable {
     var id: String { key }

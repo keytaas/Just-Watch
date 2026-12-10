@@ -54,5 +54,5 @@ pub fn run() {
             anilist::anilist_login,
         ])
         .run(tauri::generate_context!())
-        .expect("error al iniciar JustWatch");
+        .expect("error al iniciar Just-Play");
 }

@@ -72,7 +72,7 @@ export function classify(cat: Category, overrides: Record<string, string>): Sect
 
 // ---------- Xtream Codes ----------
 
-function root(server: string) {
+export function root(server: string) {
   let s = server.trim();
   if (!/^https?:\/\//i.test(s)) s = "http://" + s;
   for (const m of ["/player_api.php", "/get.php", "/panel_api.php"]) {

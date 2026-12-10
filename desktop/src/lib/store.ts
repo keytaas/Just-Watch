@@ -101,6 +101,8 @@ export interface PlayRequest {
   key: string;
   /** Para AniList: título de la serie y número de episodio. */
   anime?: { series: string; episode: number; adult?: boolean; label?: string };
+  /** De qué ficha viene (la serie o la fuente integrada): sirve para sincronizar «Continuar viendo» con el iPhone. */
+  from?: { item?: import("./catalog").Item; ext?: { extId: string; link: string; name: string; imageUrl?: string } };
 }
 
 export interface FavEntry { title: string; poster?: string; ref: unknown; saved?: import("./lists").SavedRef }

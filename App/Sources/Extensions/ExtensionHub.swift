@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Una extensión integrada (carpeta `extensions/` del repo, copiada dentro de la app).
 struct ExtensionInfo: Identifiable, Hashable {
-    enum Category: String, CaseIterable { case anime, hentai, jav, manga }
+    /// `manga` = hentai manga (+18); `mangaGeneral` = manga normal de JustGet (sin +18).
+    enum Category: String, CaseIterable { case anime, hentai, jav, manga, mangaGeneral }
 
     let id: Int
     let name: String
@@ -102,9 +103,11 @@ final class ExtensionHub {
             for file in files {
                 guard let code = try? String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8),
                       let meta = Self.sources(in: code) else { continue }
+                // MangaDex ya está en la app (nativo, con listas y login): no se duplica con la del repo.
+                if (meta["id"] as? Int) == 720100 { continue }
                 let nsfw = meta["isNsfw"] as? Bool ?? false
                 let anime = (meta["itemType"] as? Int) == 1
-                let category: ExtensionInfo.Category = folder == "manga" ? .manga : folder == "jav" ? .jav : (nsfw ? .hentai : .anime)
+                let category: ExtensionInfo.Category = folder == "manga" ? (nsfw ? .manga : .mangaGeneral) : folder == "jav" ? .jav : (nsfw ? .hentai : .anime)
                 list.append(ExtensionInfo(
                     id: meta["id"] as? Int ?? file.hashValue,
                     name: meta["name"] as? String ?? file,

@@ -206,7 +206,8 @@ final class XtreamSource: MediaSource {
 
     // MARK: - URLs de reproducción
 
-    private func streamURL(kind: MediaKind, id: String, ext: String?) -> URL? {
+    /// También lo usa la sincronización para rehacer enlaces con la contraseña de este equipo.
+    func streamURL(kind: MediaKind, id: String, ext: String?) -> URL? {
         let user = Self.pathEncode(config.username)
         let pass = Self.pathEncode(password)
         let root = base.absoluteString

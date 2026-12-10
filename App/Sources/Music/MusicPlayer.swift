@@ -318,6 +318,8 @@ final class MusicPlayer {
                 }
             }
         }
+        // Empezar en cuanto haya un poco de audio en vez de esperar a llenar el búfer.
+        player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: playerItem)
         resume()
     }

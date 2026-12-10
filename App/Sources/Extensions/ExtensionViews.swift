@@ -386,16 +386,40 @@ struct ExtDetailScreen: View {
     }
 
     private func play(_ v: ExtVideo, _ ch: ExtChapter) {
-        guard let url = URL(string: v.url) else { return }
-        let title = detail?.name ?? item.name
-        let media = MediaItem(id: "ext:\(ext.id):\(item.link)", sourceID: extensionSourceID, remoteID: item.link, kind: .episode,
-                              title: title, posterURL: detail?.imageUrl ?? item.imageUrl, streamURL: url)
-        let chapters = detail?.chapters ?? []
+        playing = Self.request(ext: ext, link: item.link, title: detail?.name ?? item.name, poster: detail?.imageUrl ?? item.imageUrl,
+                               chapters: detail?.chapters ?? [], chapter: ch, video: v)
+    }
+
+    /// Petición de un episodio de extensión. Su `next` resuelve el vídeo del episodio siguiente cuando haga falta,
+    /// con la misma calidad/servidor si la hay.
+    private static func request(ext: ExtensionInfo, link: String, title: String, poster: URL?, chapters: [ExtChapter],
+                                chapter ch: ExtChapter, video v: ExtVideo) -> PlaybackRequest? {
+        guard let url = URL(string: v.url) else { return nil }
+        let media = MediaItem(id: "ext:\(ext.id):\(link)", sourceID: extensionSourceID, remoteID: link, kind: .episode,
+                              title: title, posterURL: poster, streamURL: url)
         let idx = chapters.firstIndex(of: ch) ?? 0
         let epNumber = AniList.number(in: ch.name) ?? (chapters.count - idx)
         let anime = ext.category == .jav ? nil : AnimeRef(series: title, episode: epNumber)
-        playing = PlaybackRequest(key: "ext:\(ext.id):\(ch.url)", url: url, title: title, subtitle: "\(ch.name) · \(v.quality)",
-                                  item: media, headers: v.headers, anime: anime)
+        var r = PlaybackRequest(key: "ext:\(ext.id):\(ch.url)", url: url, title: title, subtitle: "\(ch.name) · \(v.quality)",
+                                item: media, headers: v.headers, anime: anime)
+        if let following = nextChapter(after: ch, in: chapters) {
+            r.next = NextUp(label: following.name) {
+                let list = try await ExtensionHub.shared.videos(ext, url: following.url)
+                guard let video = list.first(where: { $0.quality == v.quality }) ?? list.first else { return nil }
+                return request(ext: ext, link: link, title: title, poster: poster, chapters: chapters, chapter: following, video: video)
+            }
+        }
+        return r
+    }
+
+    /// El episodio con el número siguiente; si los nombres no traen número, el de al lado
+    /// (las listas de Mangayomi suelen ir del más nuevo al más viejo).
+    private static func nextChapter(after ch: ExtChapter, in chapters: [ExtChapter]) -> ExtChapter? {
+        if let n = AniList.number(in: ch.name) {
+            return chapters.first { AniList.number(in: $0.name) == n + 1 }
+        }
+        guard let i = chapters.firstIndex(of: ch), i > 0 else { return nil }
+        return chapters[i - 1]
     }
 }
 

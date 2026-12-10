@@ -227,11 +227,30 @@ struct DetailView: View {
     }
 
     private func request(for ep: Episode) -> PlaybackRequest? {
-        guard let url = ep.streamURL else { return nil }
         let sec = model.section(of: item)
-        let anime = (sec == .anime || sec == .hentai) ? AnimeRef(series: current.title, episode: ep.number) : nil
-        return PlaybackRequest(key: "\(current.id):ep:\(ep.id)", url: url, title: current.title,
-                               subtitle: "T\(ep.season) · E\(ep.number) — \(ep.title)", item: current, anime: anime)
+        let episodes = seasons.flatMap { detail?.seasons[$0] ?? [] }
+        return Self.request(for: ep, in: episodes, item: current, isAnime: sec == .anime || sec == .hentai, model: model)
+    }
+
+    /// Petición de un episodio; su `next` es el episodio que le sigue en la lista (temporada tras temporada).
+    private static func request(for ep: Episode, in episodes: [Episode], item: MediaItem, isAnime: Bool, model: AppModel) -> PlaybackRequest? {
+        guard let url = ep.streamURL else { return nil }
+        var r = PlaybackRequest(key: "\(item.id):ep:\(ep.id)", url: url, title: item.title,
+                                subtitle: "T\(ep.season) · E\(ep.number) — \(ep.title)", item: item,
+                                anime: isAnime ? AnimeRef(series: item.title, episode: ep.number) : nil)
+        if let i = episodes.firstIndex(of: ep), i + 1 < episodes.count {
+            let following = episodes[i + 1]
+            r.next = NextUp(label: "T\(following.season) · E\(following.number)") {
+                guard var n = request(for: following, in: episodes, item: item, isAnime: isAnime, model: model) else { return nil }
+                if n.url.scheme == "stremio" {   // Stremio: el primer stream que den sus add-ons
+                    guard let option = await model.streamOptions(for: n.url).first else { return nil }
+                    n.url = option.url
+                    n.headers = option.headers
+                }
+                return n
+            }
+        }
+        return r
     }
 
     private func credits(_ d: MediaDetail) -> some View {
