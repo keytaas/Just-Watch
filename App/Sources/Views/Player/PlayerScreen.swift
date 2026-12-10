@@ -16,6 +16,7 @@ final class PlayerController {
     var ended = false
 
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private var tracksApplied = false
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var lastReport = Date.distantPast
     @ObservationIgnored var onProgress: (@MainActor (Double, Double) -> Void)?
@@ -56,14 +57,28 @@ final class PlayerController {
                     self.failed = true
                     self.failureReason = item.error?.localizedDescription ?? "No se pudo reproducir."
                     self.isBuffering = false
-                } else if status == .readyToPlay, request.startAt > 5 {
-                    self.player.seek(to: CMTime(seconds: request.startAt, preferredTimescale: 600))
+                } else if status == .readyToPlay {
+                    if request.startAt > 5 { self.player.seek(to: CMTime(seconds: request.startAt, preferredTimescale: 600)) }
+                    if !request.isLive {
+                        Task { @MainActor in
+                            await TrackPrefs.apply(to: item)
+                            self.tracksApplied = true
+                        }
+                    }
                 }
             }
             .store(in: &cancellables)
         player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] s in self?.isBuffering = (s == .waitingToPlayAtSpecifiedRate) }
+            .store(in: &cancellables)
+        tracksApplied = false
+        NotificationCenter.default.publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.tracksApplied else { return }   // lo que cambia el usuario, no lo que pone la app
+                Task { @MainActor in await TrackPrefs.remember(from: item) }
+            }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)

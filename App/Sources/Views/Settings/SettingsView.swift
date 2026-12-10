@@ -22,6 +22,9 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    NavigationLink { PlayerSettings() } label: {
+                        row("Reproductor", "captions.bubble.fill", "Subtítulos y audio preferidos")
+                    }
                     NavigationLink { JellyfinSettings() } label: {
                         row("Jellyfin", "externaldrive.connected.to.line.below.fill", "Servidor, biblioteca y sincronización con el PC")
                     }
