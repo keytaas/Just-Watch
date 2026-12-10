@@ -114,7 +114,7 @@ struct SettingsView: View {
                     HStack {
                         AppLogo(size: 40)
                         VStack(alignment: .leading) {
-                            Text("Just-Play").font(.headline)
+                            Text("JustWatch").font(.headline)
                             Text("Versión \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }

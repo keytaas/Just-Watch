@@ -57,13 +57,13 @@ jobs:
           test -d "$APP"
           mkdir -p dist/Payload
           cp -R "$APP" dist/Payload/
-          cd dist && zip -qry JustPlay.ipa Payload && rm -rf Payload
+          cd dist && zip -qry JustWatch.ipa Payload && rm -rf Payload
           ls -lh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: JustPlay-ipa
-          path: dist/JustPlay.ipa
+          name: JustWatch-ipa
+          path: dist/JustWatch.ipa
           retention-days: 30
 
       # Cada compilación queda como release descargable desde el iPhone.
@@ -73,10 +73,10 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          name: Just-Play ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build {0}', github.run_number) }} (${{ github.ref_name }})
+          name: JustWatch ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build {0}', github.run_number) }} (${{ github.ref_name }})
           prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
           make_latest: true
           body: |
             .ipa sin firmar compilado desde `${{ github.ref_name }}` (${{ github.sha }}).
             Instálalo con SideStore, Sideloadly o Feather.
-          files: dist/JustPlay.ipa
+          files: dist/JustWatch.ipa

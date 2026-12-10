@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Just-Play",
+  "productName": "JustWatch",
   "version": "0.1.0",
   "identifier": "com.keytaas.justwatch.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Just-Play",
+        "title": "JustWatch",
         "width": 1360,
         "height": 860,
         "minWidth": 980,

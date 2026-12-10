@@ -12,7 +12,7 @@ struct SplashView: View {
                     .scaleEffect(appear ? 1 : 0.6)
                     .opacity(appear ? 1 : 0)
                     .shadow(color: Theme.accent.opacity(pulse ? 0.7 : 0.2), radius: pulse ? 40 : 10)
-                Text("Just-Play")
+                Text("JustWatch")
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .foregroundStyle(Theme.gradient)
                     .opacity(appear ? 1 : 0)

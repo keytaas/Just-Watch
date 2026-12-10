@@ -103,7 +103,7 @@ final class PrivateRepo {
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue(raw ? "application/vnd.github.raw+json" : "application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        req.setValue("Just-Play", forHTTPHeaderField: "User-Agent")
+        req.setValue("JustWatch", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         switch code {
