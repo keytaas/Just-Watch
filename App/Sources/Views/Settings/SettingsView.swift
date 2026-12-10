@@ -86,7 +86,7 @@ struct SettingsView: View {
     }
 }
 
-private extension View {
+extension View {
     func settingsStyle(_ title: String) -> some View {
         scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())
