@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { LogIn, Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Card, Empty, PageWrap, Spinner, Tabs } from "../components/common";
+import { AiringCalendar } from "../components/Calendar";
 import { anilistLogin, myList, saveProgress, viewer, type ListEntry, type Viewer } from "../lib/anilist";
 import { settings } from "../lib/store";
 import { errText, go, toast } from "../lib/ui";
@@ -11,6 +12,7 @@ const STATUSES = [
   { id: "PLANNING", label: "Pendiente" },
   { id: "COMPLETED", label: "Completado" },
   { id: "PAUSED", label: "En pausa" },
+  { id: "CAL", label: "Calendario" },
 ];
 
 export function AniListPage() {
@@ -24,7 +26,7 @@ export function AniListPage() {
     if (s.anilistToken) viewer().then(setMe).catch((e) => setErr(errText(e)));
   }, [s.anilistToken]);
   useEffect(() => {
-    if (!me) return;
+    if (!me || status === "CAL") return;
     setList(null);
     myList(me.id, status).then(setList).catch((e) => setErr(errText(e)));
   }, [me, status]);
@@ -73,7 +75,7 @@ export function AniListPage() {
       ) : err ? <p className="err">{err}</p> : <Spinner />}
       <div style={{ height: 18 }} />
       <Tabs id="al" value={status} onChange={setStatus} options={STATUSES} />
-      {!list ? <Spinner /> : list.length === 0 ? <Empty icon="(・・ )" title="Lista vacía" /> : (
+      {status === "CAL" ? <AiringCalendar /> : !list ? <Spinner /> : list.length === 0 ? <Empty icon="(・・ )" title="Lista vacía" /> : (
         <div className="grid">
           {list.map((e, i) => (
             <div key={e.id}>

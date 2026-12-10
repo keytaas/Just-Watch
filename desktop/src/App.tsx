@@ -10,6 +10,7 @@ import { SECTIONS, type SectionId } from "./lib/catalog";
 import { downloads } from "./lib/native";
 import { settings } from "./lib/store";
 import { startSync } from "./lib/sync";
+import { startAiringAlerts } from "./lib/airing";
 import { go, ui, type Page } from "./lib/ui";
 import { AniListPage } from "./pages/AniList";
 import { HomePage, SectionPage } from "./pages/Catalog";
@@ -147,6 +148,7 @@ function CurrentPage({ page }: { page: Page }) {
 export function App() {
   useGlobalShortcut();
   useEffect(startSync, []);
+  useEffect(startAiringAlerts, []);
   const { page, player, overlay, toasts } = ui.use();
   const music = useMusic();
   // Al abrir un vídeo, la música se pausa.

@@ -29,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(downloads::Downloads::default())
         .setup(|app| {
             let (port, key) = tauri::async_runtime::block_on(proxy::start());
