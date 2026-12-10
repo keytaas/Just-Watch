@@ -1,3 +1,4 @@
+import { dataSaverOn } from "./datasaver";
 import { fetch } from "@tauri-apps/plugin-http";
 import type { Category, Detail, Episode, Item, Kind } from "./catalog";
 import type { SourceConfig } from "./store";
@@ -57,7 +58,7 @@ export function jfLogin(s: Jelly) {
 function jfStream(s: Jelly, token: string, id: string, type: string) {
   const b = jfBase(s);
   if (type === "Audio") return `${b}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac`;
-  return `${b}/Videos/${id}/master.m3u8?ApiKey=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=40000000`;
+  return `${b}/Videos/${id}/master.m3u8?ApiKey=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=${dataSaverOn() ? "1500000&MaxHeight=480" : "40000000"}`;
 }
 
 function jfItem(s: Jelly, token: string, d: Record<string, any>, categoryId?: string): Item {
@@ -410,7 +411,7 @@ const jfImg = (s: Jelly, d: Record<string, any>, size = 300) => {
 
 /** Audio en mp3/aac directo (sin HLS) para el reproductor de la app. */
 const jfAudio = (s: Jelly, token: string, id: string) =>
-  `${jfBase(s)}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac,ogg,opus,webm&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=320000`;
+  `${jfBase(s)}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac,ogg,opus,webm&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=${dataSaverOn() ? 128000 : 320000}`;
 
 function jfSong(s: Jelly, token: string, d: Record<string, any>) {
   const secs = d.RunTimeTicks ? Math.round(d.RunTimeTicks / 1e7) : 0;

@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { motion } from "framer-motion";
-import { Clapperboard, Download, FolderOpen, RefreshCw, Server, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Clapperboard, Download, FolderOpen, Gauge, RefreshCw, Server, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Chibi, PageWrap, Switch, Tabs } from "../components/common";
 import { anilistLogin } from "../lib/anilist";
@@ -9,6 +9,7 @@ import { DAV_PRESETS, davTest, jfTest, stTest } from "../lib/moresources";
 import { checkFolder, jellyfinTest, openExternal } from "../lib/native";
 import { settings, uid, type SourceConfig } from "../lib/store";
 import { syncBusy, syncHome, syncNow, syncState } from "../lib/sync";
+import { network } from "../lib/datasaver";
 import { errText, toast } from "../lib/ui";
 
 type NewKind = "xtream" | "m3u" | "jellyfin" | "stremio" | "webdav" | "putio" | "torbox";
@@ -167,11 +168,12 @@ export function SettingsPage() {
       <div className="eyebrow">● Configuración</div>
       <h1 className="page-title">Ajustes</h1>
       <p className="page-sub">Todo se guarda en este ordenador; si sincroniza, «Continuar viendo», «Mi lista» y su sesión de AniList también en su Jellyfin.</p>
-      <Tabs id="settings" value={tab} onChange={pick} options={[{ id: "sources", label: "Fuentes" }, { id: "downloads", label: "Descargas" }, { id: "jellyfin", label: "Jellyfin" }, { id: "account", label: "AniList y +18" }]} />
+      <Tabs id="settings" value={tab} onChange={pick} options={[{ id: "sources", label: "Fuentes" }, { id: "downloads", label: "Descargas y datos" }, { id: "jellyfin", label: "Jellyfin" }, { id: "account", label: "AniList y +18" }]} />
       <div className="settings-pane">
         {tab === "sources" && <Sources />}
         {tab === "downloads" && (
           <>
+          <DataSaverPanel />
           <div className="panel">
             <h3><Download size={18} /> Descargas</h3>
             <p className="hint">Las descargas van a su carpeta de importación (puede ser una carpeta compartida por Samba) y los .zip/.7z/.rar se descomprimen ahí mismo. Si además pone una carpeta de destino, lo descomprimido y los vídeos se llevan allí. Al terminar se pide a Jellyfin que escanee.</p>
@@ -260,6 +262,24 @@ function AniListFromJellyfin() {
       <p className="hint" style={{ marginTop: 6 }}>
         {!home ? "Añada su servidor Jellyfin en la pestaña Jellyfin para que la sesión llegue sola." : note || "Si ya inició sesión en el móvil o en el plugin Ani-Sync de Jellyfin, la sesión llega sola."}
       </p>
+    </div>
+  );
+}
+
+/** Ahorro de datos, uno solo para toda la app: automático con datos móviles, o a mano. */
+function DataSaverPanel() {
+  const mode = settings.use().dataSaver ?? "auto";
+  const costly = network.use().costly;
+  const on = mode === "on" || (mode === "auto" && costly);
+  return (
+    <div className="panel">
+      <h3><Gauge size={18} /> Ahorro de datos</h3>
+      <Tabs id="datasaver" value={mode} onChange={(v) => settings.set({ dataSaver: v as "auto" | "on" | "off" })}
+        options={[{ id: "auto", label: "Automático" }, { id: "on", label: "Activado" }, { id: "off", label: "Desactivado" }]} />
+      <p className={on ? "ok" : "muted"} style={{ marginTop: 8 }}>
+        Ahora: {on ? (mode === "on" ? "activo" : "activo · datos móviles") : mode === "auto" ? "apagado · Wi-Fi o cable" : "apagado"}
+      </p>
+      <p className="hint">En automático se enciende al usar datos móviles (en el móvil) o con el ahorro de datos del sistema. Con él: vídeo de Jellyfin y HLS a unos 480p, música de Jellyfin a 128 kbps y manga de MangaDex en versión ligera. Los cambios valen desde el siguiente vídeo, canción o capítulo.</p>
     </div>
   );
 }

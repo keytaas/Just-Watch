@@ -11,13 +11,31 @@ import Observation
 final class DataSaver {
     static let shared = DataSaver()
 
-    /// Interruptor de Ajustes: ahorro también en Wi-Fi.
-    var always: Bool = UserDefaults.standard.bool(forKey: "dataSaver.always") {
-        didSet { UserDefaults.standard.set(always, forKey: "dataSaver.always"); publish() }
+    enum Mode: String, CaseIterable, Identifiable {
+        case auto, on, off
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .auto: "Automático (con datos móviles)"
+            case .on: "Activado siempre"
+            case .off: "Desactivado"
+            }
+        }
+    }
+
+    /// Automático (se enciende con datos móviles o «Datos reducidos»), siempre o nunca.
+    var mode: Mode = DataSaver.initialMode() {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "dataSaver.mode"); publish() }
+    }
+    private static func initialMode() -> Mode {
+        if let m = UserDefaults.standard.string(forKey: "dataSaver.mode").flatMap(Mode.init) { return m }
+        // Antes: «ahorro también en Wi-Fi» o el ahorro solo de manga.
+        if UserDefaults.standard.bool(forKey: "dataSaver.always") || UserDefaults.standard.bool(forKey: "manga.dataSaver") { return .on }
+        return .auto
     }
     /// Datos móviles o «Datos reducidos» ahora mismo.
     private(set) var costlyNetwork = false
-    var isOn: Bool { always || costlyNetwork }
+    var isOn: Bool { mode == .on || (mode == .auto && costlyNetwork) }
 
     /// Para leerlo desde cualquier hilo (resolutor de música, fuentes, cargador de imágenes).
     nonisolated static var active: Bool { UserDefaults.standard.bool(forKey: activeKey) }

@@ -100,6 +100,9 @@ class DefaultExtension extends MProvider {
 
   async getPageList(url) {
     const j = await this.api(`at-home/server/${url}`, []);
+    // Con el ahorro de datos de la app, las imágenes ligeras de MangaDex.
+    if (globalThis.__jwDataSaver && (j.chapter.dataSaver || []).length)
+      return j.chapter.dataSaver.map((f) => `${j.baseUrl}/data-saver/${j.chapter.hash}/${f}`);
     return (j.chapter.data || []).map((f) => `${j.baseUrl}/data/${j.chapter.hash}/${f}`);
   }
 }

@@ -31,7 +31,7 @@ struct MangaDetailView: View {
     /// Pone el capítulo en la cola; devuelve el motivo si falla.
     private func startChapter(_ ch: MangaChapter, to dest: DownloadDest) -> String? {
         let provider = model.manga
-        let saver = model.mangaDataSaver
+        let saver = false   // las descargas, siempre en calidad completa
         let meta = DownloadManager.SeriesMeta(name: current.title, imageUrl: current.coverURL,
                                               description: current.description ?? "", genres: current.tags)
         do {

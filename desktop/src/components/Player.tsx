@@ -1,4 +1,5 @@
 import Hls from "hls.js";
+import { dataSaverOn } from "../lib/datasaver";
 import { motion } from "framer-motion";
 import { ArrowLeft, Download, ExternalLink, FastForward, Play, SkipForward } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -62,6 +63,11 @@ export function Player({ req }: { req: PlayRequest }) {
       const startHls = () => {
         hls?.destroy();
         hls = new Hls({ enableWorker: true, lowLatencyMode: !!req.live, maxBufferLength: 60 });
+        // Ahorro de datos: como mucho ~480p.
+        if (dataSaverOn()) hls.on(Hls.Events.MANIFEST_PARSED, (_e, d) => {
+          const ok = d.levels.map((l, i) => [l.height || 0, i] as const).filter(([h]) => h && h <= 480);
+          if (ok.length && hls) hls.autoLevelCapping = ok.sort((a, b) => b[0] - a[0])[0][1];
+        });
         hls.loadSource(src);
         hls.attachMedia(v);
         hls.on(Hls.Events.ERROR, (_, d) => {

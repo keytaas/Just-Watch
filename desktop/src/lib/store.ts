@@ -54,6 +54,8 @@ export interface Settings {
   externalPlayer: string;
   /** Sonidito cósmico al abrir la app. */
   splashSound: boolean;
+  /** Ahorro de datos: automático (datos móviles), siempre o nunca. */
+  dataSaver: "auto" | "on" | "off";
   /** Adónde van las descargas: al servidor (Importar) o a este equipo (Descargados). */
   downloadDest: "server" | "device";
 }
@@ -82,6 +84,7 @@ export const settings = createStore<Settings>("jw.settings", {
   showNsfwExt: true,
   externalPlayer: "",
   splashSound: true,
+  dataSaver: "auto",
   downloadDest: "server",
 });
 
