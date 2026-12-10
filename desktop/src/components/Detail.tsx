@@ -27,8 +27,9 @@ function TitleHead({ title, type }: { title: string; type?: MediaKind }) {
     standardNames(title, type).then((n) => alive && setNames(n));
     return () => { alive = false; };
   }, [title, type]);
-  const main = names?.romaji || title;
-  const alt = [...new Set([names?.english, title].filter((x): x is string => !!x && x.toLowerCase() !== main.toLowerCase()))];
+  // Inglés arriba y romaji debajo (si AniList no tiene inglés, solo romaji).
+  const main = names?.english || names?.romaji || title;
+  const alt = [...new Set([names?.romaji, title].filter((x): x is string => !!x && x.toLowerCase() !== main.toLowerCase()))];
   return (
     <>
       <h1 className="title-head">{main} <CopyButton text={main} /></h1>

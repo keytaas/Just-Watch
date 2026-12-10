@@ -209,6 +209,8 @@ final class AniList {
         let isManga: Bool
         /// Para buscar en las fuentes: inglés si lo hay, si no romaji.
         var searchName: String { english?.isEmpty == false ? english! : romaji }
+        /// Nombre principal: inglés si lo hay, si no romaji.
+        var mainName: String { searchName }
     }
     enum ShowcaseKind: String { case trending, popular, manga }
     @ObservationIgnored private var showcaseCache: [String: [Showcase]] = [:]
@@ -244,6 +246,21 @@ final class AniList {
         }
         if !list.isEmpty { showcaseCache[key] = list }
         return list
+    }
+
+    @ObservationIgnored private var altCache: [String: [String]] = [:]
+
+    /// Otros nombres (inglés y romaji) de lo que se busca, para encontrarlo en fuentes que usan el otro.
+    func altNames(_ q: String) async -> [String] {
+        let key = q.trimmingCharacters(in: .whitespaces).lowercased()
+        if let c = altCache[key] { return c }
+        guard let d = try? await gql("query($q:String){ Page(perPage:1){ media(search:$q, sort:SEARCH_MATCH){ title { romaji english } } } }", ["q": q]),
+              let m = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first,
+              let t = m["title"] as? [String: Any] else { return [] }
+        let out = [t["english"] as? String, t["romaji"] as? String].compactMap { $0 }
+            .filter { !$0.isEmpty && $0.lowercased() != key }
+        altCache[key] = out
+        return out
     }
 
     /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.

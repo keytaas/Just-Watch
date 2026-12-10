@@ -494,10 +494,17 @@ struct PanelSearchResults: View {
         guard !Task.isCancelled else { return }
         searching = true
         media = []; ext = []; manga = []; songs = []
+        // También con su otro nombre (inglés / romaji) según AniList, para fuentes que usan el otro.
+        let animeLike = extCategories.contains { $0 != .jav } || sections.contains(.anime)
+        var names = [q]
+        if animeLike { names += Array(await AniList.shared.altNames(q).prefix(2)) }
+        guard !Task.isCancelled else { searching = false; return }
         await withTaskGroup(of: Void.self) { group in
             if !sections.isEmpty || global {
                 group.addTask { @MainActor in
-                    let all = await model.search(q)
+                    var all: [MediaItem] = []
+                    var seen = Set<String>()
+                    for n in names { for it in await model.search(n) where seen.insert(it.id).inserted { all.append(it) } }
                     media = all.filter { item in
                         guard let s = model.section(of: item) else { return global || !sections.contains(.anime) }
                         return global ? !model.isHidden(item) : sections.contains(s)
@@ -507,9 +514,15 @@ struct PanelSearchResults: View {
             for cat in extCategories where cat == .anime || cat == .mangaGeneral || model.adultAccessible {
                 for e in ExtensionHub.shared.extensions(in: cat) {
                     group.addTask { @MainActor in
-                        guard let r = try? await ExtensionHub.shared.page(e, mode: "search", query: q, page: 1), !r.items.isEmpty else { return }
+                        var items: [ExtItem] = []
+                        var seen = Set<String>()
+                        for n in (cat == .jav ? [q] : names) {
+                            guard let r = try? await ExtensionHub.shared.page(e, mode: "search", query: n, page: 1) else { continue }
+                            for it in r.items where seen.insert(it.link).inserted { items.append(it) }
+                        }
+                        guard !items.isEmpty else { return }
                         extHeaders[e.id] = await ExtensionHub.shared.headers(for: e)
-                        ext.append((e, r.items))
+                        ext.append((e, Array(items.prefix(30))))
                     }
                 }
             }

@@ -227,10 +227,10 @@ struct ExtDetailScreen: View {
                         .clipped()
                         .overlay(LinearGradient(colors: [.clear, Theme.background.opacity(0.7), Theme.background], startPoint: .center, endPoint: .bottom))
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(names?.romaji ?? sourceTitle)
+                        Text(mainName)
                             .font(.system(size: 26, weight: .heavy, design: .rounded))
                             .lineLimit(3).minimumScaleFactor(0.7)
-                            .contextMenu { Button { UIPasteboard.general.string = names?.romaji ?? sourceTitle } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
+                            .contextMenu { Button { UIPasteboard.general.string = mainName } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
                         ForEach(altNames, id: \.self) { n in
                             Text(n).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
                                 .contextMenu { Button { UIPasteboard.general.string = n } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
@@ -434,10 +434,15 @@ struct ExtDetailScreen: View {
 
     private var sourceTitle: String { detail?.name.isEmpty == false ? detail!.name : item.name }
     private var unit: String { ext.isAnime ? "episodio" : "capítulo" }
+    /// Inglés arriba (si AniList lo tiene); si no, romaji.
+    private var mainName: String {
+        if let e = names?.english, !e.isEmpty { return e }
+        return names?.romaji ?? sourceTitle
+    }
     private var altNames: [String] {
-        let main = (names?.romaji ?? sourceTitle).lowercased()
+        let main = mainName.lowercased()
         var out: [String] = []
-        for n in [names?.english, sourceTitle].compactMap({ $0 }) where n.lowercased() != main && !out.contains(n) { out.append(n) }
+        for n in [names?.romaji, sourceTitle].compactMap({ $0 }) where n.lowercased() != main && !out.contains(n) { out.append(n) }
         return out
     }
 
