@@ -61,6 +61,8 @@ export function Splash() {
               transition={{ duration: 1.1, delay: i * 0.2, ease: "easeOut" }}
             />
           ))}
+          {/* Lyra recortada encima: los destellos y las ondas quedan detrás de ella. */}
+          <motion.div className="lyra-bg lyra-fg" initial={{ scale: 1 }} animate={{ scale: 1.04 }} transition={{ duration: 1.4, ease: "easeOut" }} />
           <div className="loading">
             Now loading…
             <div className="bar">

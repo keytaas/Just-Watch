@@ -378,7 +378,7 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) { .backdrop-glow { animation: none; } }
 
 /* Intro al abrir (components/Splash.tsx) */
-.splash { position: fixed; inset: 0; z-index: 9999; box-shadow: 0 12px 40px #000c; background: #100924; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
+.splash { position: fixed; inset: 0; z-index: 9999; box-shadow: 0 12px 40px #000c; background: #000; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
 .splash > * { grid-area: 1 / 1; }
 .splash-ring { width: 160px; aspect-ratio: 1; border-radius: 50%; border: 3px solid #e879f9; box-shadow: 0 0 18px #a855f7; }
 .splash-star { position: absolute; color: #fff; text-shadow: 0 0 6px #c4b5fd; pointer-events: none; }

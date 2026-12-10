@@ -51,6 +51,14 @@ struct IntroSplash: View {
                         .animation(.easeOut(duration: 1.1).delay(Double(i) * 0.2), value: go)
                 }
 
+                // Lyra recortada encima: los destellos y las ondas quedan detrás de ella.
+                Image(landscape ? "LyraLandscapeFG" : "LyraPortraitFG")
+                    .resizable().scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .scaleEffect(go ? 1.04 : 1)
+                    .animation(.easeOut(duration: 1.4), value: go)
+
                 VStack(spacing: 8) {
                     Spacer()
                     Text("Now loading…")
