@@ -236,7 +236,8 @@ struct MusicHomeView: View {
         loading = true
         defer { loading = false }
         do {
-            let page = try await InnerTube.shared.homePage(params: chip?.params)
+            // Con el ahorro de datos (datos móviles), menos páginas extra.
+            let page = try await InnerTube.shared.homePage(params: chip?.params, pages: DataSaver.active ? 1 : 4)
             shelves = page.shelves
             if !keepChips || chips.isEmpty { chips = page.chips }
             error = shelves.isEmpty ? "YouTube Music no devolvió contenido." : nil
