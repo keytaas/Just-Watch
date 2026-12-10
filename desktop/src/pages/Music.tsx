@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Download, LogIn, LogOut, Music2, Play, RefreshCw, Sea
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, Empty, PageWrap, Spinner, Tabs, Shelf } from "../components/common";
 import { DownloadButton, LikeButton, likedIds, sentIds } from "../components/MusicButtons";
-import { playSongs, useMusic } from "../lib/musicplayer";
+import { playSongs, useMusic, warmUpPlayer } from "../lib/musicplayer";
 import { errText, toast } from "../lib/ui";
 import { settings, type SourceConfig } from "../lib/store";
 import { jfMusicHome, jfMusicSearch, jfMusicSongs, type JfTile } from "../lib/moresources";
@@ -74,7 +74,7 @@ function Feed() {
     setErr("");
     homePage(chip?.params).then((p) => { setShelves(p.shelves); if (!chip || !chips.length) setChips(p.chips); }).catch((e) => { setErr(errText(e)); setShelves([]); });
   }, [chip]);
-  useEffect(() => { moods().then(setMoods).catch(() => {}); }, []);
+  useEffect(() => { moods().then(setMoods).catch(() => {}); warmUpPlayer(); }, []);
   useEffect(() => {
     if (!yt.loggedIn) return;
     Promise.all([playlists().catch(() => [] as YtPlaylist[]), history().catch(() => [] as Song[])]).then(([pl, h]) => {

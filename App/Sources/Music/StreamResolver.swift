@@ -12,6 +12,8 @@ struct ResolvedStream: Codable {
     let label: String
     /// Cuándo deja de valer el enlace (YouTube lo dice en el parámetro `expire`).
     let expires: Date
+    /// Cabeceras que pide el enlace (el camino rápido usa el agente de la app de YouTube).
+    var headers: [String: String]? = nil
 }
 
 /// Turns a YouTube video id into a playable audio URL, picking the best stream AVPlayer can decode.
@@ -44,7 +46,8 @@ actor StreamResolver {
         let preference: AudioQualityPreference = saver
             ? .dataSaver
             : .best
-        let task = Task { try await Self.extract(videoID: videoID, preference: preference) }
+        let skipFast = fastFailed.contains(videoID)
+        let task = Task { try await Self.race(videoID: videoID, preference: preference, fast: !skipFast) }
         inFlight[key] = task
         defer { inFlight[key] = nil }
         let resolved = try await task.value
@@ -53,14 +56,75 @@ actor StreamResolver {
         return resolved
     }
 
+    /// Canciones cuyo enlace rápido no sonó: la próxima vez, por el camino normal.
+    private var fastFailed = Set<String>()
+
     func invalidate(_ videoID: String) {
+        if cache[videoID]?.headers != nil || cache[videoID + "#ahorro"]?.headers != nil { fastFailed.insert(videoID) }
         cache[videoID] = nil
         cache[videoID + "#ahorro"] = nil
         save()
     }
 
-    private static func extract(videoID: String, preference: AudioQualityPreference) async throws -> ResolvedStream {
-        let streams = try await YouTube(videoID: videoID, methods: [.local, .remote]).streams
+    /// Antes tardaba 10-15 s en una canción nueva (YouTubeKit prueba sus métodos uno tras otro).
+    /// Ahora corren a la vez: la API del reproductor de YouTube (camino rápido, un solo viaje), la extracción local
+    /// y el servidor remoto de YouTubeKit. Gana el primero que da un enlace que suena.
+    private static func race(videoID: String, preference: AudioQualityPreference, fast: Bool) async throws -> ResolvedStream {
+        try await withThrowingTaskGroup(of: ResolvedStream?.self) { group in
+            if fast { group.addTask { try? await fastPath(videoID: videoID, preference: preference) } }
+            group.addTask { try? await extract(videoID: videoID, preference: preference, methods: [.local]) }
+            group.addTask {
+                try? await Task.sleep(for: .milliseconds(800))   // el remoto, un poco después, por si el local basta
+                return try? await extract(videoID: videoID, preference: preference, methods: [.remote])
+            }
+            for try await r in group {
+                if let r { group.cancelAll(); return r }
+            }
+            throw URLError(.cannotDecodeContentData)
+        }
+    }
+
+    private static let vrAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+
+    /// Camino rápido: el cliente de YouTube para visores (no cifra los enlaces). Se comprueba que el enlace responde.
+    private static func fastPath(videoID: String, preference: AudioQualityPreference) async throws -> ResolvedStream? {
+        var req = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 8
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(vrAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("28", forHTTPHeaderField: "X-YouTube-Client-Name")
+        req.setValue("1.65.10", forHTTPHeaderField: "X-YouTube-Client-Version")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "videoId": videoID,
+            "contentCheckOk": true, "racyCheckOk": true,
+            "context": ["client": ["clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
+                                   "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L", "userAgent": vrAgent,
+                                   "hl": "es", "gl": "US"]],
+        ])
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (json["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK",
+              let formats = (json["streamingData"] as? [String: Any])?["adaptiveFormats"] as? [[String: Any]] else { return nil }
+        // AAC (audio/mp4): el que AVPlayer abre sin problemas.
+        let aac = formats.filter { ($0["mimeType"] as? String)?.hasPrefix("audio/mp4") == true && $0["url"] != nil }
+        let sorted = aac.sorted { (($0["bitrate"] as? Int) ?? 0) < (($1["bitrate"] as? Int) ?? 0) }
+        guard let f = preference == .dataSaver ? sorted.first : sorted.last,
+              let s = f["url"] as? String, let url = URL(string: s) else { return nil }
+        // ¿Responde? (un byte, con el mismo agente)
+        var probe = URLRequest(url: url)
+        probe.timeoutInterval = 5
+        probe.setValue(vrAgent, forHTTPHeaderField: "User-Agent")
+        probe.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let (_, resp) = try await URLSession.shared.data(for: probe)
+        guard let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else { return nil }
+        let kbps = ((f["bitrate"] as? Int) ?? 0) / 1000
+        return ResolvedStream(url: url, label: kbps > 0 ? "AAC · \(kbps) kbps" : "AAC", expires: expiry(of: url),
+                              headers: ["User-Agent": vrAgent])
+    }
+
+    private static func extract(videoID: String, preference: AudioQualityPreference, methods: [YouTube.ExtractionMethod]) async throws -> ResolvedStream {
+        let streams = try await YouTube(videoID: videoID, methods: methods).streams
 
         // AAC in .m4a plays everywhere through AVPlayer; other audio-only formats only if the device can decode them.
         let m4a = streams.filterAudioOnly().filter { $0.fileExtension == .m4a }

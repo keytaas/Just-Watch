@@ -245,6 +245,13 @@ struct MusicHomeView: View {
             if error.isCancellation { return }
             self.error = error.localizedDescription
         }
+        // Deja listas las primeras canciones de la portada: al tocarlas suenan al momento.
+        if !DataSaver.active {
+            let first = shelves.first { $0.style == .songs }?.items.prefix(3).compactMap { i -> String? in
+                if case .song(let s) = i { return s.videoID } else { return nil }
+            } ?? []
+            Task.detached(priority: .utility) { for id in first { _ = try? await StreamResolver.shared.resolve(videoID: id) } }
+        }
         if moods.isEmpty, let m = try? await InnerTube.shared.moods() { moods = m }
         if chip == nil, account.loggedIn {
             var items: [HomeItem] = []

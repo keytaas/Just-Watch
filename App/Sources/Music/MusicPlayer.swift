@@ -284,7 +284,9 @@ final class MusicPlayer {
                     let stream = try await StreamResolver.shared.resolve(videoID: videoID)
                     guard generation == self.loadGeneration else { return }
                     self.qualityLabel = stream.label
-                    self.start(AVPlayerItem(url: stream.url), for: item, generation: generation)
+                    let asset = stream.headers.map { AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": $0]) }
+                        ?? AVURLAsset(url: stream.url)
+                    self.start(AVPlayerItem(asset: asset), for: item, generation: generation)
                     self.prefetchNext()   // en cuanto esta tiene enlace, sin esperar a que suene
                 } catch {
                     guard generation == self.loadGeneration else { return }
