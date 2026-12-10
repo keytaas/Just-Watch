@@ -219,7 +219,7 @@ export function MusicPage() {
         <div className="lists-grid">
           {lists.map((pl, i) => (
             <motion.div key={pl.id} className="list-tile" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -6 }} onClick={() => openList(pl)}>
-              <div className="list-cover single">{pl.thumb ? <img loading="lazy" decoding="async" src={pl.thumb} alt="" referrerPolicy="no-referrer" /> : <Music2 size={40} />}</div>
+              <ListCover pl={pl} />
               <div className="card-title">{pl.title}</div>
               <div className="card-sub">{pl.subtitle}</div>
             </motion.div>
@@ -257,4 +257,19 @@ export function MusicPage() {
       ))}
     </PageWrap>
   );
+}
+
+/** Portada de una lista: la suya o, si YouTube no da ninguna, un mosaico con sus 4 primeras canciones. */
+function ListCover({ pl }: { pl: YtPlaylist }) {
+  const [thumbs, setThumbs] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (pl.thumb) return;
+    let alive = true;
+    playlistSongs(pl.id).then((s) => alive && setThumbs(s.map((x) => x.thumb).filter(Boolean).slice(0, 4) as string[])).catch(() => alive && setThumbs([]));
+    return () => { alive = false; };
+  }, [pl.id, pl.thumb]);
+  if (pl.thumb) return <div className="list-cover single"><img loading="lazy" decoding="async" src={pl.thumb} alt="" referrerPolicy="no-referrer" /></div>;
+  if (thumbs && thumbs.length >= 4) return <div className="list-cover">{thumbs.map((t, i) => <img key={i} loading="lazy" decoding="async" src={t} alt="" referrerPolicy="no-referrer" />)}</div>;
+  if (thumbs && thumbs.length) return <div className="list-cover single"><img loading="lazy" decoding="async" src={thumbs[0]} alt="" referrerPolicy="no-referrer" /></div>;
+  return <div className="list-cover single"><Music2 size={40} /></div>;
 }
