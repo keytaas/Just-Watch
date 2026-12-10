@@ -30,7 +30,8 @@ export async function airingBetween(from: number, to: number): Promise<Airing[]>
   return out;
 }
 
-const FOLLOW = ["CURRENT", "PLANNING", "REPEATING", "PAUSED"];
+/** Solo avisa de lo que tiene como «Viendo» o «Volviendo a ver». */
+const FOLLOW = ["CURRENT", "REPEATING"];
 export const follows = (a: Airing) => !!a.media.mediaListEntry && FOLLOW.includes(a.media.mediaListEntry.status);
 export const airingTitle = (a: Airing) => a.media.title.english || a.media.title.romaji;
 
