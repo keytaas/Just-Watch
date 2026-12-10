@@ -14,6 +14,10 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.5), value: model.sources.isEmpty)
         .task { await model.refresh() }
+        .task { model.refreshWidget() }
+        .onOpenURL { url in
+            if url.scheme == "justplay" { model.tab = 0 }   // el widget abre «Inicio» (Continuar viendo)
+        }
         .task {
             SyncCenter.shared.attach(model)
             await SyncCenter.shared.syncNow()

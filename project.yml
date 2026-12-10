@@ -22,6 +22,7 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Shared
       # Entorno para extensiones JavaScript de Mangayomi (las fuentes se descargan del repo privado).
       - path: runtime
         type: folder
@@ -29,6 +30,7 @@ targets:
     dependencies:
       - package: YouTubeKit
       - package: SwiftSoup
+      - target: JustPlayWidget
     scheme: {}
     info:
       path: App/Info.plist
@@ -60,6 +62,10 @@ targets:
           - infuse
           - outplayer
         UIFileSharingEnabled: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.keytaas.justwatch
+            CFBundleURLSchemes:
+              - justplay
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.keytaas.justwatch
@@ -68,3 +74,25 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: YES
+        CODE_SIGN_ENTITLEMENTS: App/JustWatch.entitlements
+  JustPlayWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Just-Play
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.keytaas.justwatch.widget
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Widget/JustPlayWidget.entitlements
+        SKIP_INSTALL: YES

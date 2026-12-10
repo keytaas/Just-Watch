@@ -55,6 +55,11 @@ jobs:
         run: |
           APP="build/Build/Products/Release-iphoneos/JustWatch.app"
           test -d "$APP"
+          # Firma ad hoc solo para dejar dentro los entitlements (App Group del widget):
+          # Sideloadly/AltStore vuelven a firmar y los leen de aquí.
+          WX="$APP/PlugIns/JustPlayWidget.appex"
+          if [ -d "$WX" ]; then codesign --force --sign - --entitlements Widget/JustPlayWidget.entitlements "$WX"; fi
+          codesign --force --sign - --entitlements App/JustWatch.entitlements "$APP" || true
           mkdir -p dist/Payload
           cp -R "$APP" dist/Payload/
           cd dist && zip -qry JustPlay.ipa Payload && rm -rf Payload
