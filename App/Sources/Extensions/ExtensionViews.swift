@@ -211,19 +211,32 @@ struct ExtDetailScreen: View {
     @State private var reading: ExtChapter?
     @State private var headers: [String: String] = [:]
     @State private var notice: String?
+    @State private var showFullSynopsis = false
+    @State private var names: (romaji: String, english: String?)?
+    @State private var aniProgress = 0
+    @State private var batch: (done: Int, total: Int)?
+    @State private var confirmAll = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 ZStack(alignment: .bottomLeading) {
-                    HeaderImage(url: detail?.imageUrl ?? item.imageUrl, headers: headers)
-                        .frame(height: 300)
-                        .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(detail?.name.isEmpty == false ? detail!.name : item.name)
-                            .font(.system(size: 28, weight: .heavy, design: .rounded))
+                    // La imagen se recorta a su marco: si no, una portada alta se sale y tapa la sinopsis.
+                    Color.clear.frame(height: 320)
+                        .overlay(HeaderImage(url: detail?.imageUrl ?? item.imageUrl, headers: headers))
+                        .clipped()
+                        .overlay(LinearGradient(colors: [.clear, Theme.background.opacity(0.7), Theme.background], startPoint: .center, endPoint: .bottom))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(names?.romaji ?? sourceTitle)
+                            .font(.system(size: 26, weight: .heavy, design: .rounded))
+                            .lineLimit(3).minimumScaleFactor(0.7)
+                            .contextMenu { Button { UIPasteboard.general.string = names?.romaji ?? sourceTitle } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
+                        ForEach(altNames, id: \.self) { n in
+                            Text(n).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                                .contextMenu { Button { UIPasteboard.general.string = n } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
+                        }
                         if let detail, !detail.genres.isEmpty {
-                            Text(detail.genres.prefix(5).joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(detail.genres.prefix(5).joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     .padding()
@@ -231,7 +244,22 @@ struct ExtDetailScreen: View {
 
                 if let detail {
                     if !detail.description.isEmpty {
-                        Text(detail.description).font(.subheadline).foregroundStyle(.white.opacity(0.85)).padding(.horizontal)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(detail.description).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                                .lineLimit(showFullSynopsis ? nil : 4)
+                            Button(showFullSynopsis ? "Menos" : "Más") { withAnimation(.smooth) { showFullSynopsis.toggle() } }
+                                .font(.caption.bold()).tint(Theme.accent)
+                        }
+                        .padding(.horizontal)
+                    }
+                    if !detail.chapters.isEmpty {
+                        HStack(spacing: 10) {
+                            Label("\(detail.chapters.count) \(ext.isAnime ? "episodios" : "capítulos")", systemImage: ext.isAnime ? "play.rectangle.on.rectangle" : "books.vertical")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            Spacer()
+                            if let batch { Text("Preparando \(batch.done) de \(batch.total)…").font(.caption).foregroundStyle(.secondary) }
+                        }
+                        .padding(.horizontal)
                     }
                     LazyVStack(spacing: 8) {
                         ForEach(detail.chapters) { ch in
@@ -246,15 +274,19 @@ struct ExtDetailScreen: View {
                                     .frame(width: 36, height: 36)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(ch.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                        if let s = ch.scanlator, !s.isEmpty { Text(s).font(.caption).foregroundStyle(.secondary) }
+                                            .foregroundStyle(isSeen(ch) ? .secondary : .primary)
+                                        let sub = [isSeen(ch) ? "Visto" : nil, ch.scanlator].compactMap { $0 }.filter { !$0.isEmpty }
+                                        if !sub.isEmpty { Text(sub.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
                                     }
                                     Spacer()
+                                    if isSeen(ch) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent.opacity(0.8)) }
                                 }
                                 .padding(10)
                                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                             .buttonStyle(PressableStyle(scale: 0.98))
                             .contextMenu {
+                                Button { toggleSeen(ch) } label: { Label(isSeen(ch) ? "Marcar como no visto" : "Marcar como visto", systemImage: isSeen(ch) ? "eye.slash" : "eye") }
                                 if ext.isAnime {
                                     Button { downloadEpisode(ch) } label: { Label("Descargar a su PC", systemImage: "arrow.down.circle") }
                                 } else {
@@ -277,6 +309,24 @@ struct ExtDetailScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
+            if let detail, !detail.chapters.isEmpty, ext.category != .jav || detail.chapters.count > 1 {
+                // Descarga personalizada, como en Mangayomi.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Próximo \(unit)") { downloadNext(1) }
+                        Button("Próximos 5") { downloadNext(5) }
+                        Button("Próximos 10") { downloadNext(10) }
+                        Button("Próximos 25") { downloadNext(25) }
+                        Button("Sin ver") { downloadMany(unseen) }
+                        Button("Todos") { downloadMany(detail.chapters) }
+                    } label: { Image(systemName: "arrow.down.circle") }
+                    .disabled(batch != nil)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { confirmAll = true } label: { Image(systemName: "arrow.down.to.line.circle.fill") }
+                        .disabled(batch != nil)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { ExtFavoriteButton(ext: ext, item: savedItem) }
             ToolbarItem(placement: .topBarTrailing) { AddToPlaylistButton(entry: .ext(ext, savedItem)) }
             if ext.category != .jav {
@@ -286,7 +336,15 @@ struct ExtDetailScreen: View {
         .task {
             headers = await ExtensionHub.shared.headers(for: ext)
             do { detail = try await ExtensionHub.shared.detail(ext, link: item.link) } catch { self.error = error.localizedDescription }
+            if ext.category != .jav {
+                let type: AniList.MediaType = ext.isAnime ? .anime : .manga
+                aniProgress = await AniList.shared.progress(for: sourceTitle, type: type) ?? 0
+                if let n = await AniList.shared.standardNames(for: sourceTitle, type: type) { names = n }
+            }
         }
+        .confirmationDialog("¿Descargar \(detail?.chapters.count ?? 0) \(unit == "episodio" ? "episodios" : "capítulos")?", isPresented: $confirmAll, titleVisibility: .visible) {
+            Button("Descargar todo") { downloadMany(detail?.chapters ?? []) }
+        } message: { Text("Se mandan a su PC por orden, del primero al último.") }
         .confirmationDialog("Elija servidor", isPresented: Binding(get: { choices != nil }, set: { if !$0 { choices = nil } }), titleVisibility: .visible) {
             if let c = choices {
                 ForEach(c.1) { v in Button(v.quality) { play(v, c.0) } }
@@ -296,71 +354,142 @@ struct ExtDetailScreen: View {
         .alert("Descargas", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(notice ?? "") }
-        .fullScreenCover(item: $reading) { ch in ExtReaderScreen(ext: ext, chapter: ch, title: detail?.name ?? item.name) }
+        .fullScreenCover(item: $reading) { ch in ExtReaderScreen(ext: ext, chapter: ch, title: detail?.name ?? item.name).environment(model) }
     }
 
     /// Descarga un capítulo de manga como .cbz para JustSet (JustWatch/Manga/<Fuente>/<Título>/).
     private func downloadChapter(_ ch: ExtChapter) {
-        let title = detail?.name.isEmpty == false ? detail!.name : item.name
-        let e = ext
         Task {
-            let meta = DownloadManager.SeriesMeta(name: title, imageUrl: detail?.imageUrl ?? item.imageUrl,
-                                                  description: detail?.description ?? "", genres: detail?.genres ?? [],
-                                                  imageHeaders: await ExtensionHub.shared.headers(for: e))
-            do {
-                try DownloadManager.shared.downloadMangaChapter(source: e.name, adult: e.isNsfw || e.category != .anime,
-                                                                title: title, chapter: ch.name, meta: meta) {
-                    try await ExtensionHub.shared.resolvedPages(e, url: ch.url)
-                }
-                notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)."
-            } catch {
-                notice = error.localizedDescription
-            }
+            if let why = await startChapter(ch) { notice = why } else { notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)." }
         }
     }
 
-    /// Descarga el episodio a la carpeta de su PC: prueba los servidores en el orden de la fuente
-    /// y usa el primero que da vídeo de verdad (algunos responden texto, como «[]», en vez del archivo).
+    /// Descarga el episodio a la carpeta de su PC.
     private func downloadEpisode(_ ch: ExtChapter) {
         busy = ch.url
         Task {
             defer { busy = nil }
-            do {
-                let list = try await ExtensionHub.shared.videos(ext, url: ch.url)
-                guard !list.isEmpty else {
-                    notice = "Ese episodio no tiene vídeos para descargar."
-                    return
-                }
-                var chosen: (ExtVideo, URL)?
-                var failures: [String] = []
-                for v in list {
-                    guard let u = URL(string: v.url), u.scheme?.hasPrefix("http") == true else { continue }
-                    if let why = await HLSDownloader.probe(u, headers: v.headers) {
-                        failures.append("\(v.quality): \(why)")
-                        continue
-                    }
-                    chosen = (v, u)
-                    break
-                }
-                guard let pick = chosen else {
-                    notice = "Ningún servidor dio el vídeo. " + failures.prefix(3).joined(separator: " · ")
-                    return
-                }
-                let (v, url) = pick
-                let title = detail?.name.isEmpty == false ? detail!.name : item.name
-                // Formato de JustSet: JustWatch/Anime/<Fuente>/<Serie>/Episodio N.mp4 o JustWatch/JAV/<T>/<T>.mp4,
-                // con cover.jpg y metadata.json.
-                let meta = DownloadManager.SeriesMeta(name: title, imageUrl: detail?.imageUrl ?? item.imageUrl,
-                                                      description: detail?.description ?? "", genres: detail?.genres ?? [],
-                                                      imageHeaders: await ExtensionHub.shared.headers(for: ext))
-                let kind: DownloadManager.JustSet = ext.category == .jav
-                    ? .jav(title: title)
-                    : .anime(series: title, adult: ext.category == .hentai || ext.isNsfw, season: nil)
-                try DownloadManager.shared.downloadJustSet(url: url, kind: kind, episode: ch.name, meta: meta, headers: v.headers)
-                notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)."
-            } catch {
-                notice = error.localizedDescription
+            if let why = await startEpisode(ch) { notice = why } else { notice = "Descargando «\(ch.name)» a su PC (Ajustes › Descargas)." }
+        }
+    }
+
+    /// Versiones sin aviso para las descargas por lotes.
+    private func downloadEpisodeQuiet(_ ch: ExtChapter) async -> Bool { await startEpisode(ch) == nil }
+    private func downloadChapterQuiet(_ ch: ExtChapter) async -> Bool { await startChapter(ch) == nil }
+
+    /// Pone el capítulo en la cola de descargas; devuelve el motivo si falla.
+    private func startChapter(_ ch: ExtChapter) async -> String? {
+        let title = sourceTitle
+        let e = ext
+        let meta = DownloadManager.SeriesMeta(name: title, imageUrl: detail?.imageUrl ?? item.imageUrl,
+                                              description: detail?.description ?? "", genres: detail?.genres ?? [],
+                                              imageHeaders: headers)
+        do {
+            try DownloadManager.shared.downloadMangaChapter(source: e.name, adult: e.isNsfw || e.category != .anime,
+                                                            title: title, chapter: ch.name, meta: meta) {
+                try await ExtensionHub.shared.resolvedPages(e, url: ch.url)
             }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Prueba los servidores en el orden de la fuente y usa el primero que da vídeo de verdad
+    /// (algunos responden texto, como «[]», en vez del archivo). Devuelve el motivo si falla.
+    private func startEpisode(_ ch: ExtChapter) async -> String? {
+        do {
+            let list = try await ExtensionHub.shared.videos(ext, url: ch.url)
+            guard !list.isEmpty else { return "Ese episodio no tiene vídeos para descargar." }
+            var chosen: (ExtVideo, URL)?
+            var failures: [String] = []
+            for v in list {
+                guard let u = URL(string: v.url), u.scheme?.hasPrefix("http") == true else { continue }
+                if let why = await HLSDownloader.probe(u, headers: v.headers) {
+                    failures.append("\(v.quality): \(why)")
+                    continue
+                }
+                chosen = (v, u)
+                break
+            }
+            guard let pick = chosen else {
+                return "Ningún servidor dio el vídeo. " + failures.prefix(3).joined(separator: " · ")
+            }
+            let (v, url) = pick
+            let title = sourceTitle
+            // Formato de JustSet: JustWatch/Anime/<Fuente>/<Serie>/Episodio N.mp4 o JustWatch/JAV/<T>/<T>.mp4,
+            // con cover.jpg y metadata.json.
+            let meta = DownloadManager.SeriesMeta(name: title, imageUrl: detail?.imageUrl ?? item.imageUrl,
+                                                  description: detail?.description ?? "", genres: detail?.genres ?? [],
+                                                  imageHeaders: headers)
+            let kind: DownloadManager.JustSet = ext.category == .jav
+                ? .jav(title: title)
+                : .anime(series: title, adult: ext.category == .hentai || ext.isNsfw, season: nil)
+            try DownloadManager.shared.downloadJustSet(url: url, kind: kind, episode: ch.name, meta: meta, headers: v.headers)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private var sourceTitle: String { detail?.name.isEmpty == false ? detail!.name : item.name }
+    private var unit: String { ext.isAnime ? "episodio" : "capítulo" }
+    private var altNames: [String] {
+        let main = (names?.romaji ?? sourceTitle).lowercased()
+        var out: [String] = []
+        for n in [names?.english, sourceTitle].compactMap({ $0 }) where n.lowercased() != main && !out.contains(n) { out.append(n) }
+        return out
+    }
+
+    private func key(_ ch: ExtChapter) -> String { "ext:\(ext.id):\(ch.url)" }
+
+    /// Visto aquí (85 % o leído hasta el final), o con número dentro del progreso de AniList.
+    private func isSeen(_ ch: ExtChapter) -> Bool {
+        if model.watchedKeys.contains(key(ch)) { return true }
+        if aniProgress > 0, let n = AniList.number(in: ch.name) { return n <= aniProgress }
+        return false
+    }
+
+    private func toggleSeen(_ ch: ExtChapter) {
+        if model.watchedKeys.contains(key(ch)) { model.watchedKeys.remove(key(ch)) } else { model.watchedKeys.insert(key(ch)) }
+    }
+
+    /// Del más viejo al más nuevo (las fuentes suelen listar al revés).
+    private var oldestFirst: [ExtChapter] {
+        guard let chapters = detail?.chapters else { return [] }
+        let nums = chapters.compactMap { AniList.number(in: $0.name) }
+        if nums.count == chapters.count { return chapters.sorted { (AniList.number(in: $0.name) ?? 0) < (AniList.number(in: $1.name) ?? 0) } }
+        return chapters.reversed()
+    }
+
+    private var unseen: [ExtChapter] { oldestFirst.filter { !isSeen($0) } }
+
+    /// Los siguientes N después del último visto.
+    private func downloadNext(_ n: Int) {
+        let list = oldestFirst
+        let start = (list.lastIndex(where: isSeen).map { $0 + 1 }) ?? 0
+        downloadMany(Array(list.dropFirst(start).prefix(n)))
+    }
+
+    /// Descarga varios, de uno en uno y del más viejo al más nuevo.
+    private func downloadMany(_ list: [ExtChapter]) {
+        let wanted = Set(list.map(\.url))
+        let order = oldestFirst.filter { wanted.contains($0.url) }
+        guard !order.isEmpty, batch == nil else {
+            if order.isEmpty { notice = "No hay \(unit == "episodio" ? "episodios" : "capítulos") que descargar." }
+            return
+        }
+        batch = (0, order.count)
+        Task {
+            var failed = 0
+            for (i, ch) in order.enumerated() {
+                if ext.isAnime { if await !downloadEpisodeQuiet(ch) { failed += 1 } } else { if await !downloadChapterQuiet(ch) { failed += 1 } }
+                batch = (i + 1, order.count)
+            }
+            batch = nil
+            notice = failed == 0
+                ? "Mandados \(order.count) a su PC (Ajustes › Descargas)."
+                : "Mandados \(order.count - failed) de \(order.count). \(failed) no tenían un servidor que funcionara."
         }
     }
 
@@ -455,6 +584,7 @@ struct ExtReaderScreen: View {
     let chapter: ExtChapter
     let title: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     @State private var pages: [ExtPage]?
     @State private var error: String?
 
@@ -469,8 +599,10 @@ struct ExtReaderScreen: View {
                                 .frame(maxWidth: .infinity, minHeight: 200)
                                 .onAppear {
                                     // Al llegar al final del capítulo se marca en AniList.
-                                    if i + 1 >= max(1, Int(Double(pages.count) * 0.9)), let n = AniList.number(in: chapter.name) {
-                                        AniList.shared.track(title: title, number: n, type: .manga)
+                                    if i + 1 >= max(1, Int(Double(pages.count) * 0.9)) {
+                                        if let n = AniList.number(in: chapter.name) { AniList.shared.track(title: title, number: n, type: .manga) }
+                                        let key = "ext:\(ext.id):\(chapter.url)"
+                                        if !model.watchedKeys.contains(key) { model.watchedKeys.insert(key) }
                                     }
                                 }
                         }

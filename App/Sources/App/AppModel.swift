@@ -47,6 +47,10 @@ final class AppModel {
     var readChapters: Set<String> = Store.load(Set<String>.self, key: "manga.read.v1") ?? [] {
         didSet { Store.save(readChapters, key: "manga.read.v1") }
     }
+    /// Episodios y capítulos de fuentes integradas ya vistos o leídos ("ext:<id>:<url>").
+    var watchedKeys: Set<String> = Store.load(Set<String>.self, key: "ext.watched.v1") ?? [] {
+        didSet { Store.save(watchedKeys, key: "ext.watched.v1") }
+    }
     var mangaLanguage: MangaLanguage = Store.load(MangaLanguage.self, key: "manga.language.v1") ?? .spanishFirst {
         didSet { Store.save(mangaLanguage, key: "manga.language.v1") }
     }
@@ -269,6 +273,7 @@ final class AppModel {
             AniList.shared.track(title: a.series, number: a.episode, type: .anime)
         }
         SyncCenter.shared.noteProgress(request, position: position, duration: duration)
+        if position / duration > 0.85, !watchedKeys.contains(request.key) { watchedKeys.insert(request.key) }
         progress.removeAll { $0.key == request.key }
         if position / duration > 0.95 { return }
         progress.insert(ProgressEntry(key: request.key, item: request.item, url: request.url, title: request.title,

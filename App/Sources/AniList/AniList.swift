@@ -185,6 +185,13 @@ final class AniList {
         return (r, t["english"] as? String)
     }
 
+    /// Progreso guardado en AniList (episodios/capítulos vistos), o nil sin sesión o sin entrada.
+    func progress(for title: String, type: MediaType) async -> Int? {
+        guard loggedIn, let l = try? await link(for: title, type: type),
+              let d = try? await gql("query($m:Int){ Media(id:$m){ mediaListEntry { progress } } }", ["m": l.id]) else { return nil }
+        return ((d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any])?["progress"] as? Int
+    }
+
     /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.
     func malID(for title: String) async throws -> Int? {
         let key = Self.normalize(title)
