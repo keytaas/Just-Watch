@@ -17,6 +17,17 @@ const badge = (x: SourceConfig) =>
   x.kind === "xtream" ? "XC" : x.kind === "m3u" ? "M3U" : x.kind === "jellyfin" ? "JF" : x.kind === "stremio" ? "ST" : x.flavor === "putio" ? "PIO" : x.flavor === "torbox" ? "TB" : "DAV";
 const where = (x: SourceConfig) => ("url" in x ? x.url : x.server || (x.kind === "webdav" && x.flavor && x.flavor !== "webdav" ? DAV_PRESETS[x.flavor] : ""));
 
+/** Intro al abrir la app. */
+function SplashPanel() {
+  const s = settings.use();
+  return (
+    <div className="panel">
+      <h3><Sparkles size={18} /> Al abrir la app</h3>
+      <div className="toggle-row"><div>Sonidito al abrir la app<small>La animación de la mascota sale siempre; esto solo quita el sonido</small></div><Switch on={s.splashSound !== false} onChange={(v) => settings.set({ splashSound: v })} /></div>
+    </div>
+  );
+}
+
 /** Sincronización con el iPhone por Jellyfin. */
 function SyncPanel() {
   settings.use();
@@ -189,6 +200,7 @@ export function SettingsPage() {
             <p className="hint" style={{ marginTop: 10 }}>La clave se crea en Jellyfin → Panel de control → Claves API.</p>
           </div>
             <SyncPanel />
+            <SplashPanel />
           </>
         )}
         {tab === "account" && (

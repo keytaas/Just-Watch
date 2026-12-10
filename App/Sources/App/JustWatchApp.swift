@@ -6,6 +6,7 @@ import SwiftData
 struct JustWatchApp: App {
     @State private var model = AppModel()
     @State private var music = MusicPlayer()
+    @State private var showSplash = true
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -16,12 +17,19 @@ struct JustWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(model)
-                .environment(music)
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
-                .task { await PrivateRepo.shared.autoSync() }
+            ZStack {
+                RootView()
+                    .environment(model)
+                    .environment(music)
+                    .tint(Theme.accent)
+                    .task { await PrivateRepo.shared.autoSync() }
+                if showSplash {
+                    SplashView { showSplash = false }
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+            }
+            .preferredColorScheme(.dark)
         }
         .modelContainer(for: [Track.self, Playlist.self])
     }

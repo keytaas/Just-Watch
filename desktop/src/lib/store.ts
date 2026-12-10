@@ -52,6 +52,8 @@ export interface Settings {
   extRepos: string[];
   showNsfwExt: boolean;
   externalPlayer: string;
+  /** Sonidito cósmico al abrir la app. */
+  splashSound: boolean;
 }
 
 export const settings = createStore<Settings>("jw.settings", {
@@ -77,6 +79,7 @@ export const settings = createStore<Settings>("jw.settings", {
   ],
   showNsfwExt: true,
   externalPlayer: "",
+  splashSound: true,
 });
 
 export interface WatchEntry {

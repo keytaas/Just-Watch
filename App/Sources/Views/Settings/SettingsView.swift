@@ -3,6 +3,7 @@ import SwiftUI
 /// Ajustes por apartados, como en el PC: Fuentes, Descargas, Jellyfin, AniList y +18, Manga y Almacenamiento.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("splash.sound") private var splashSound = true
 
     var body: some View {
         NavigationStack {
@@ -33,6 +34,10 @@ struct SettingsView: View {
                     NavigationLink { StorageSettings() } label: {
                         row("Almacenamiento", "internaldrive.fill", "Caché e historial")
                     }
+                }
+
+                Section {
+                    Toggle("Sonidito al abrir la app", isOn: $splashSound)
                 }
 
                 if !model.errors.isEmpty {
