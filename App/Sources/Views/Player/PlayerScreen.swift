@@ -197,6 +197,7 @@ struct PlayerScreen: View {
         .onDisappear {
             countdownTask?.cancel()
             controller.stop()
+            SyncCenter.shared.soon()   // lo visto llega al PC en unos segundos
         }
         .alert("Siguiente episodio", isPresented: Binding(get: { nextError != nil }, set: { if !$0 { nextError = nil } })) {
             Button("OK", role: .cancel) {}

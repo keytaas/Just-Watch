@@ -50,6 +50,7 @@ final class JellyfinSource: MediaSource {
         }
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse {
+            if let d = http.value(forHTTPHeaderField: "Date"), let date = Self.httpDate.date(from: d) { serverDate = date }
             if http.statusCode == 401 { throw SourceError.unauthorized }
             if !(200..<300).contains(http.statusCode) { throw SourceError.http(http.statusCode) }
         }
@@ -75,6 +76,65 @@ final class JellyfinSource: MediaSource {
             token = t
             userID = u
         }
+    }
+
+    // MARK: Sincronización con el PC
+    // Un documento en las preferencias de pantalla propias de JustWatch, que solo ve este usuario
+    // («client» admite como mucho 32 letras). Formato en Sync/SyncCenter.swift.
+
+    private static let syncID = "justwatch-sync"
+    /// Hora del servidor en la última respuesta (para no depender del reloj del iPhone).
+    private(set) var serverDate: Date?
+
+    private static let httpDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f
+    }()
+
+    /// Inicia sesión si hace falta y devuelve el id del usuario (el mismo en todos los equipos).
+    func syncUserID() async throws -> String {
+        try await login()
+        guard let userID else { throw SourceError.unauthorized }
+        return userID
+    }
+
+    /// Olvida la sesión (p. ej. tras un 401) para volver a entrar la próxima vez.
+    func resetSession() {
+        token = nil
+        userID = nil
+    }
+
+    func loadSyncData() async throws -> String? {
+        let uid = try await syncUserID()
+        let json = try await request("DisplayPreferences/\(Self.syncID)", ["userId": uid, "client": Self.syncID])
+        return J.dict(J.dict(json)?["CustomPrefs"])?["data"] as? String
+    }
+
+    func saveSyncData(_ data: String) async throws {
+        let uid = try await syncUserID()
+        _ = try await request("DisplayPreferences/\(Self.syncID)", ["userId": uid, "client": Self.syncID], method: "POST", body: [
+            "CustomPrefs": ["data": data],
+            "SortBy": "SortName",
+            "SortOrder": "Ascending",
+            "ScrollDirection": "Horizontal",
+            "ShowBackdrop": false,
+            "ShowSidebar": false,
+            "RememberIndexing": false,
+            "RememberSorting": false,
+            "PrimaryImageHeight": 0,
+            "PrimaryImageWidth": 0,
+            "Client": Self.syncID,
+        ])
+    }
+
+    /// Cambia el servidor de una imagen de Jellyfin por el de esta fuente (cada equipo puede usar otra dirección).
+    func rebase(_ s: String?) -> URL? {
+        guard let s else { return nil }
+        if let r = s.range(of: "/Items/") { return URL(string: base.absoluteString + s[r.lowerBound...]) }
+        return URL(string: s)
     }
 
     private func image(_ id: String, _ type: String, tag: String?) -> URL? {

@@ -15,6 +15,12 @@ App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en a
   desde Ajustes. Vídeo a ~480p, música en calidad baja, manga ligero, portadas pequeñas y sin precargar las siguientes canciones.
 - **Manga perezoso:** si una fuente da `{url, lazy: true}` en `getPageList`, la app pide cada imagen a su `getImageUrl` al llegar
   a ella, en vez de abrir todo el capítulo al elegirlo. Las fuentes lo saben por la variable `JW_LAZY_PAGES` del entorno.
+- **Siguiente episodio y saltar opening** (iPhone y escritorio): al acabar un episodio empieza el siguiente tras 5 s, y en anime
+  salen «Saltar opening/ending» con los tiempos de AniSkip (`AniList/AniSkip.swift`, `desktop/src/lib/nextup.ts`).
+- **Sincronización iPhone ↔ PC por Jellyfin** (`Sync/SyncCenter.swift`, `desktop/src/lib/sync.ts`): «Continuar viendo» y
+  «Mi lista» de Jellyfin, Xtream y las fuentes integradas se guardan en un documento de las preferencias de pantalla del
+  usuario de Jellyfin (`DisplayPreferences/justwatch-sync`). Hace falta el mismo usuario de Jellyfin en los dos equipos.
+  Gana lo más reciente (con la hora del servidor) y los enlaces de Jellyfin/Xtream los rehace cada equipo con su sesión.
 
 ## Música (antes JustListen)
 

@@ -59,6 +59,8 @@ struct SettingsView: View {
                     }
                 }
 
+                SyncSettingsSection()
+
                 AniListSettingsSection()
 
                 PrivateRepoSection()

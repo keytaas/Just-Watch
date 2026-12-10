@@ -183,7 +183,7 @@ struct ContinueWatchingRow: View {
                         .buttonStyle(PressableStyle())
                         .contextMenu {
                             Button(role: .destructive) {
-                                withAnimation { model.progress.removeAll { $0.key == entry.key } }
+                                withAnimation { model.removeProgress(entry) }
                             } label: { Label("Quitar", systemImage: "xmark") }
                         }
                     }

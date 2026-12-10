@@ -99,7 +99,7 @@ export function ItemDetail({ item }: { item: Item }) {
       setResolving(false);
     }
   };
-  const playMain = () => launch({ url: streamUrl(src, item), title: item.name, poster: item.poster, key: `${item.sourceId}:${item.kind}:${item.id}`, live: item.kind === "live" });
+  const playMain = () => launch({ url: streamUrl(src, item), title: item.name, poster: item.poster, key: `${item.sourceId}:${item.kind}:${item.id}`, live: item.kind === "live", from: { item } });
   /** Petición de un episodio; deja apuntado el siguiente (temporada tras temporada) para el reproductor. */
   const epReq = (e: Episode): PlayRequest => {
     const r: PlayRequest = {
@@ -109,6 +109,7 @@ export function ItemDetail({ item }: { item: Item }) {
       poster: item.poster,
       key: `${item.sourceId}:ep:${e.id}`,
       anime: isAnimeCat ? { series: item.name, episode: e.number } : undefined,
+      from: { item },
     };
     const all = Object.keys(d?.seasons ?? {}).map(Number).sort((a, b) => a - b).flatMap((k) => d?.seasons?.[k] ?? []);
     const i = all.findIndex((x) => x.id === e.id);
@@ -274,6 +275,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       poster: imageUrl || d?.imageUrl,
       key: `ext:${extId}:${ch.url}`,
       anime: e && categoryOf(e) === "jav" ? undefined : { series: title, episode: epNumber(ch.name, i, chapters.length), adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw), label: ch.name },
+      from: { ext: { extId, link, name: title, imageUrl: imageUrl || d?.imageUrl } },
     };
     const following = nextChapter(chapters, ch, numberIn);
     setNext(r.key, following && {

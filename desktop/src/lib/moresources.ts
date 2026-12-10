@@ -135,6 +135,57 @@ export async function jfTest(s: Jelly) {
   await jfLogin(s);
 }
 
+/** Olvida la sesión (p. ej. tras un 401) para volver a entrar la próxima vez. */
+export const jfForget = (s: Jelly) => jfSessions.delete(s.id);
+
+/** Enlace de reproducción de un elemento con la sesión de este equipo. */
+export async function jfPlayUrl(s: Jelly, id: string, type = "Video") {
+  const { token } = await jfLogin(s);
+  return jfStream(s, token, id, type);
+}
+
+/** Cambia el servidor de una imagen de Jellyfin por el de esta fuente (cada equipo puede usar otra dirección). */
+export function jfRebase(s: Jelly, url?: string) {
+  const i = url?.indexOf("/Items/") ?? -1;
+  return url && i >= 0 ? jfBase(s) + url.slice(i) : url;
+}
+
+// Sincronización con el iPhone: un documento en las preferencias de pantalla propias de JustWatch,
+// que solo ve este usuario de Jellyfin («client» admite como mucho 32 letras).
+const SYNC_ID = "justwatch-sync";
+
+/** Lee el documento de sincronización y la hora del servidor (para no depender del reloj del PC). */
+export async function jfSyncLoad(s: Jelly): Promise<{ data?: string; date?: number }> {
+  const { token, user } = await jfLogin(s);
+  const r = await fetch(`${jfBase(s)}/DisplayPreferences/${SYNC_ID}?${new URLSearchParams({ userId: user, client: SYNC_ID })}`, {
+    method: "GET",
+    headers: { "X-Emby-Authorization": jfAuth(token), "X-Emby-Token": token },
+    connectTimeout: 15000,
+  });
+  if (r.status === 401) throw new Error("Jellyfin: usuario, contraseña o clave incorrectos");
+  if (!r.ok) throw new Error(`Jellyfin respondió ${r.status}`);
+  const d = (await r.json()) as { CustomPrefs?: Record<string, string | null> };
+  const date = Date.parse(r.headers.get("date") ?? "");
+  return { data: d.CustomPrefs?.data ?? undefined, date: Number.isNaN(date) ? undefined : date };
+}
+
+export async function jfSyncSave(s: Jelly, data: string) {
+  const { token, user } = await jfLogin(s);
+  await jfCall(s, `DisplayPreferences/${SYNC_ID}`, { userId: user, client: SYNC_ID }, token, {
+    CustomPrefs: { data },
+    SortBy: "SortName",
+    SortOrder: "Ascending",
+    ScrollDirection: "Horizontal",
+    ShowBackdrop: false,
+    ShowSidebar: false,
+    RememberIndexing: false,
+    RememberSorting: false,
+    PrimaryImageHeight: 0,
+    PrimaryImageWidth: 0,
+    Client: SYNC_ID,
+  });
+}
+
 // ---------- Stremio ----------
 
 const manifests = new Map<string, Promise<Record<string, any>>>();

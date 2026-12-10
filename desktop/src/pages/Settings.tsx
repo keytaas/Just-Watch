@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { motion } from "framer-motion";
-import { Clapperboard, Download, FolderOpen, Server, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Clapperboard, Download, FolderOpen, RefreshCw, Server, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { PageWrap, Switch } from "../components/common";
 import { anilistLogin } from "../lib/anilist";
@@ -8,6 +8,7 @@ import { clearCatalogCache, testXtream } from "../lib/catalog";
 import { DAV_PRESETS, davTest, jfTest, stTest } from "../lib/moresources";
 import { checkFolder, jellyfinTest, openExternal } from "../lib/native";
 import { settings, uid, type SourceConfig } from "../lib/store";
+import { syncBusy, syncHome, syncNow, syncState } from "../lib/sync";
 import { errText, toast } from "../lib/ui";
 
 type NewKind = "xtream" | "m3u" | "jellyfin" | "stremio" | "webdav" | "putio" | "torbox";
@@ -15,6 +16,32 @@ const KIND_LABEL: Record<NewKind, string> = { xtream: "Xtream Codes", m3u: "List
 const badge = (x: SourceConfig) =>
   x.kind === "xtream" ? "XC" : x.kind === "m3u" ? "M3U" : x.kind === "jellyfin" ? "JF" : x.kind === "stremio" ? "ST" : x.flavor === "putio" ? "PIO" : x.flavor === "torbox" ? "TB" : "DAV";
 const where = (x: SourceConfig) => ("url" in x ? x.url : x.server || (x.kind === "webdav" && x.flavor && x.flavor !== "webdav" ? DAV_PRESETS[x.flavor] : ""));
+
+/** Sincronización con el iPhone por Jellyfin. */
+function SyncPanel() {
+  settings.use();
+  const st = syncState.use();
+  const { busy } = syncBusy.use();
+  const home = syncHome();
+  const when = st.last ? new Date(st.last).toLocaleString("es", { dateStyle: "short", timeStyle: "short" }) : "todavía no";
+  return (
+    <div className="panel">
+      <h3><RefreshCw size={18} /> Sincronización con el iPhone</h3>
+      {home ? (
+        <>
+          <div className="toggle-row"><div>Sincronizar con {home.label}<small>«Continuar viendo» y «Mi lista» (Jellyfin, Xtream y fuentes integradas)</small></div><Switch on={st.enabled} onChange={(v) => { syncState.set({ enabled: v }); if (v) void syncNow(); }} /></div>
+          <div className="row" style={{ marginTop: 10 }}>
+            <button className="btn" disabled={busy} onClick={() => void syncNow(true)}>{busy ? "Sincronizando…" : "Sincronizar ahora"}</button>
+            <span className={st.error ? "err" : "hint"}>{st.error ? `✗ ${st.error}` : `Última vez: ${when}`}</span>
+          </div>
+          <p className="hint" style={{ marginTop: 10 }}>Se guarda en su Jellyfin. Use el mismo usuario de Jellyfin aquí y en el iPhone.</p>
+        </>
+      ) : (
+        <p className="hint">Añada su Jellyfin como fuente (o su URL y clave API en «Descargas y Jellyfin») para sincronizar con JustWatch del iPhone.</p>
+      )}
+    </div>
+  );
+}
 
 function Sources() {
   const s = settings.use();
@@ -125,10 +152,11 @@ export function SettingsPage() {
     <PageWrap>
       <div className="eyebrow">● Configuración</div>
       <h1 className="page-title">Ajustes</h1>
-      <p className="page-sub">Todo se guarda solo en este ordenador.</p>
+      <p className="page-sub">Todo se guarda en este ordenador; si sincroniza, «Continuar viendo» y «Mi lista» también en su Jellyfin.</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 16, alignItems: "start" }}>
         <div>
           <Sources />
+          <SyncPanel />
           <div className="panel">
             <h3><ShieldCheck size={18} /> Contenido +18</h3>
             <div className="toggle-row"><div>Mostrar H y JAV<small>En la barra lateral y en Inicio</small></div><Switch on={s.showH} onChange={(v) => settings.set({ showH: v })} /></div>
