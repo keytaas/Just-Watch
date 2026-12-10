@@ -59,10 +59,10 @@ export function AniListPage() {
     <PageWrap>
       {me ? (
         <motion.div className="hero" style={{ height: 200 }} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          {me.bannerImage && <img className="bg" src={me.bannerImage} alt="" />}
+          {me.bannerImage && <img loading="lazy" decoding="async" className="bg" src={me.bannerImage} alt="" />}
           <div className="veil" />
           <div className="content row" style={{ bottom: 28, gap: 18 }}>
-            <img src={me.avatar.large} alt="" style={{ width: 84, height: 84, borderRadius: 20, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }} />
+            <img loading="lazy" decoding="async" src={me.avatar.large} alt="" style={{ width: 84, height: 84, borderRadius: 20, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }} />
             <div>
               <div className="eyebrow">● AniList</div>
               <h1 style={{ fontSize: 32, margin: "4px 0" }}>{me.name}</h1>

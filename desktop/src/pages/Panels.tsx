@@ -165,7 +165,7 @@ export function SearchResults({ q, sections, extCats, music }: { q: string; sect
           <div className="row-head"><h2>Música</h2></div>
           {songs.slice(0, 12).map((x) => (
             <div key={x.videoId} className="song" onClick={() => ytmPlay(x.videoId).catch((e) => toast(errText(e), "err"))}>
-              <img src={x.thumb} alt="" referrerPolicy="no-referrer" />
+              <img loading="lazy" decoding="async" src={x.thumb} alt="" referrerPolicy="no-referrer" />
               <div style={{ minWidth: 0 }}><b>{x.title}</b><small>{x.artist}</small></div>
             </div>
           ))}
@@ -298,7 +298,7 @@ export function PanelPage({ panel }: { panel: PanelId }) {
       {deb.length < 2 && (exts.length > 0 || (cats?.length ?? 0) > 0) && (
         <div className="cat-bar">
           {chipEl("all", "Todo")}
-          {exts.map((e) => chipEl(`ext:${e.id}`, e.name, <img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 14, height: 14, borderRadius: 4 }} onError={(x) => ((x.target as HTMLImageElement).style.display = "none")} />))}
+          {exts.map((e) => chipEl(`ext:${e.id}`, e.name, <img loading="lazy" decoding="async" src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 14, height: 14, borderRadius: 4 }} onError={(x) => ((x.target as HTMLImageElement).style.display = "none")} />))}
           {exts.length > 0 && (cats?.length ?? 0) > 0 && <span className="cat-sep" />}
           {cats?.map((c) => chipEl(`cat:${catKey(c)}`, c.name, multi ? <small className="muted">{secMeta(c.section).title}</small> : undefined))}
         </div>

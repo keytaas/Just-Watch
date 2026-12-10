@@ -82,7 +82,7 @@ function Feed() {
               const th = it.kind === "song" ? it.song.thumb : it.thumb;
               return (
                 <motion.div key={i} className="feed-card" whileHover={{ y: -4 }} onClick={() => playItem(it)}>
-                  <div className="cover">{th ? <img src={th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
+                  <div className="cover">{th ? <img loading="lazy" decoding="async" src={th} alt="" referrerPolicy="no-referrer" /> : null}<div className="play"><Play size={16} fill="white" /></div></div>
                   <b>{title}</b>
                   <small>{sub}</small>
                 </motion.div>
@@ -195,7 +195,7 @@ export function MusicPage() {
   return (
     <PageWrap>
       <div className="row" style={{ marginBottom: 18 }}>
-        {acc?.photo ? <img src={acc.photo} referrerPolicy="no-referrer" style={{ width: 56, height: 56, borderRadius: "50%" }} alt="" /> : <div className="brand-logo" style={{ width: 56, height: 56 }}><Music2 /></div>}
+        {acc?.photo ? <img loading="lazy" decoding="async" src={acc.photo} referrerPolicy="no-referrer" style={{ width: 56, height: 56, borderRadius: "50%" }} alt="" /> : <div className="brand-logo" style={{ width: 56, height: 56 }}><Music2 /></div>}
         <div className="grow">
           <div className="eyebrow">● YouTube Music</div>
           <h1 className="page-title" style={{ margin: 0 }}>{acc?.name ?? "Música"}</h1>
@@ -219,7 +219,7 @@ export function MusicPage() {
         <div className="lists-grid">
           {lists.map((pl, i) => (
             <motion.div key={pl.id} className="list-tile" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -6 }} onClick={() => openList(pl)}>
-              <div className="list-cover single">{pl.thumb ? <img src={pl.thumb} alt="" referrerPolicy="no-referrer" /> : <Music2 size={40} />}</div>
+              <div className="list-cover single">{pl.thumb ? <img loading="lazy" decoding="async" src={pl.thumb} alt="" referrerPolicy="no-referrer" /> : <Music2 size={40} />}</div>
               <div className="card-title">{pl.title}</div>
               <div className="card-sub">{pl.subtitle}</div>
             </motion.div>
@@ -242,7 +242,7 @@ export function MusicPage() {
             <p className="hint">Según el historial que guarda YouTube Music.</p>
             {st.topArtists.map((a, i) => (
               <div key={a.name} className="artist-bar">
-                <img src={a.thumb} referrerPolicy="no-referrer" alt="" />
+                <img loading="lazy" decoding="async" src={a.thumb} referrerPolicy="no-referrer" alt="" />
                 <motion.div className="track" initial={{ width: 0 }} animate={{ width: `${(a.count / st.topArtists[0].count) * 100}%` }} transition={{ delay: i * 0.06, type: "spring", stiffness: 120, damping: 20 }}>
                   {a.name} · {a.count}
                 </motion.div>

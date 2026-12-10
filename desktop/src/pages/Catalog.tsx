@@ -29,7 +29,7 @@ export function ExtSourceRow({ e }: { e: Installed }) {
     <>
       <div className="row-head">
         <h2 className="row" style={{ gap: 10 }}>
-          <img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 22, height: 22, borderRadius: 6 }} onError={(x) => ((x.target as HTMLImageElement).style.display = "none")} />
+          <img loading="lazy" decoding="async" src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 22, height: 22, borderRadius: 6 }} onError={(x) => ((x.target as HTMLImageElement).style.display = "none")} />
           {e.name}
         </h2>
         <button className="link" onClick={() => go({ id: "ext", extId: String(e.id) })}>Ver todo y buscar</button>

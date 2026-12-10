@@ -55,7 +55,7 @@ export function Sheet({ children, backdrop, onClose }: { children: ReactNode; ba
       >
         <button className="icon-btn sheet-close" onClick={onClose}><X size={18} /></button>
         <div className="sheet-hero">
-          {backdrop && <img src={backdrop} alt="" referrerPolicy="no-referrer" />}
+          {backdrop && <img loading="lazy" decoding="async" src={backdrop} alt="" referrerPolicy="no-referrer" />}
           <div className="veil" />
         </div>
         {children}

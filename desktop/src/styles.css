@@ -32,6 +32,7 @@ input, textarea, select, button { font: inherit; color: inherit; }
     radial-gradient(35% 40% at 85% 0%, rgba(125, 77, 255, 0.18), transparent 70%),
     radial-gradient(40% 40% at 60% 100%, rgba(80, 140, 255, 0.08), transparent 70%);
   animation: drift 26s ease-in-out infinite alternate;
+  will-change: transform;
 }
 @keyframes drift { to { transform: translate3d(3%, 2%, 0) scale(1.05); } }
 
@@ -331,6 +332,8 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 .more-icon { width: 38px; height: 38px; border-radius: 11px; background: var(--grad); display: grid; place-items: center; color: white; }
 @media (max-width: 760px) {
   html, body { overscroll-behavior: none; }
+  .backdrop-glow { animation: none; }
+  .card:hover .poster img { transform: none; }
   .app { grid-template-columns: 1fr; }
   .sidebar { display: none; }
   .main { padding-bottom: calc(68px + env(safe-area-inset-bottom)); padding-top: env(safe-area-inset-top); }
@@ -371,3 +374,5 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
   .toasts { left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); }
   .player-top { padding-top: calc(14px + env(safe-area-inset-top)); }
 }
+
+@media (prefers-reduced-motion: reduce) { .backdrop-glow { animation: none; } }

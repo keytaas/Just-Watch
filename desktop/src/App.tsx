@@ -61,7 +61,7 @@ function Sidebar() {
       <div className="nav-label">Más</div>
       <NavItem page={{ id: "extensions" }} icon={<Puzzle size={18} />} label="Extensiones" />
       {exts.slice(0, 6).map((e) => (
-        <NavItem key={e.id} page={{ id: "ext", extId: String(e.id) }} icon={<img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 18, height: 18, borderRadius: 5 }} />} label={e.name} />
+        <NavItem key={e.id} page={{ id: "ext", extId: String(e.id) }} icon={<img loading="lazy" decoding="async" src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 18, height: 18, borderRadius: 5 }} />} label={e.name} />
       ))}
       <NavItem page={{ id: "anilist" }} icon={<Star size={18} />} label="AniList" />
       <NavItem page={{ id: "downloads" }} icon={<Download size={18} />} label="Descargas" badge={dl} />

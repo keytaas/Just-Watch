@@ -66,8 +66,8 @@ function ListTile({ l, i }: { l: UserList; i: number }) {
   return (
     <motion.div className="list-tile" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} whileHover={{ y: -6 }} onClick={() => go({ id: "list", listId: l.id })}>
       <div className={`list-cover ${covers.length < 4 ? "single" : ""}`}>
-        {covers.length >= 4 ? covers.map((c) => <img key={c.key} src={c.poster} alt="" referrerPolicy="no-referrer" />)
-          : covers[0] ? <img src={covers[0].poster} alt="" referrerPolicy="no-referrer" /> : <ListVideo size={44} color="white" />}
+        {covers.length >= 4 ? covers.map((c) => <img loading="lazy" decoding="async" key={c.key} src={c.poster} alt="" referrerPolicy="no-referrer" />)
+          : covers[0] ? <img loading="lazy" decoding="async" src={covers[0].poster} alt="" referrerPolicy="no-referrer" /> : <ListVideo size={44} color="white" />}
       </div>
       <div className="card-title">{l.name}</div>
       <div className="card-sub">{visible.length} títulos</div>
@@ -113,7 +113,7 @@ export function ListPage({ listId }: { listId: string }) {
           <Reorder.Group axis="y" values={entries} onReorder={(v) => setEntries(l.id, v)} style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {entries.map((e) => (
               <Reorder.Item key={e.key} value={e} className="list-row" whileDrag={{ scale: 1.02, boxShadow: "0 16px 40px rgba(0,0,0,0.45)" }}>
-                {hiddenRef(e) ? <div className="ph" /> : e.poster ? <img src={e.poster} alt="" referrerPolicy="no-referrer" draggable={false} /> : <div className="ph" />}
+                {hiddenRef(e) ? <div className="ph" /> : e.poster ? <img loading="lazy" decoding="async" src={e.poster} alt="" referrerPolicy="no-referrer" draggable={false} /> : <div className="ph" />}
                 <div className="t" onClick={() => !hiddenRef(e) && openRef(e)} style={{ cursor: "pointer" }}>
                   <div>{hiddenRef(e) ? "Contenido +18 oculto" : e.title}</div>
                   <small>{kindLabel(e)}</small>

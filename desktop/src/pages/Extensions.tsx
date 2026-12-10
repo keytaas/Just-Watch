@@ -15,7 +15,7 @@ function ExtRow({ e, installed, onInstall, builtin }: { e: ExtInfo; installed?: 
   const update = installed && installed !== e.version;
   return (
     <div className="episode" style={{ cursor: installed ? "pointer" : "default" }} onClick={() => installed && go({ id: "ext", extId: String(e.id) })}>
-      <img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 40, height: 40, borderRadius: 10, background: "#222" }} onError={(x) => ((x.target as HTMLImageElement).style.visibility = "hidden")} />
+      <img loading="lazy" decoding="async" src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 40, height: 40, borderRadius: 10, background: "#222" }} onError={(x) => ((x.target as HTMLImageElement).style.visibility = "hidden")} />
       <div className="t">
         <div>{e.name} {e.isNsfw && <span className="err" style={{ fontSize: 11 }}>+18</span>}</div>
         <small>{builtin && <span className="ok">Repo privado · </span>}{LANGS[e.lang] ?? e.lang} · {isAnime(e) ? "Anime" : "Manga"} · v{e.version}{dart ? " · Dart (no compatible)" : ""}</small>
@@ -184,7 +184,7 @@ export function ExtSourcePage({ extId }: { extId: string }) {
   return (
     <PageWrap>
       <div className="row" style={{ marginBottom: 6 }}>
-        <img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 44, height: 44, borderRadius: 12 }} onError={(x) => ((x.target as HTMLImageElement).style.visibility = "hidden")} />
+        <img loading="lazy" decoding="async" src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 44, height: 44, borderRadius: 12 }} onError={(x) => ((x.target as HTMLImageElement).style.visibility = "hidden")} />
         <div>
           <h1 className="page-title" style={{ margin: 0 }}>{e.name}</h1>
           <small className="muted">{e.baseUrl}</small>
