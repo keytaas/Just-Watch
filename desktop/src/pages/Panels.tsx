@@ -350,8 +350,9 @@ export function PanelPage({ panel }: { panel: PanelId }) {
 }
 
 /** Buscador global (Ctrl+K). */
-export function GlobalSearchPage() {
-  const [q, setQ] = useState("");
+export function GlobalSearchPage({ initial = "" }: { initial?: string }) {
+  const [q, setQ] = useState(initial);
+  useEffect(() => { if (initial) setQ(initial); }, [initial]);
   const [deb, setDeb] = useState("");
   useEffect(() => { const t = setTimeout(() => setDeb(q.trim()), 350); return () => clearTimeout(t); }, [q]);
   return (

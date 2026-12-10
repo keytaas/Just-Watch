@@ -312,3 +312,12 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 .shelf-arrow.right { right: -10px; background: linear-gradient(270deg, rgba(8,8,14,.92), transparent); border-radius: 0 14px 14px 0; }
 .shelf-arrow:hover svg { transform: scale(1.2); }
 .shelf-arrow svg { transition: transform .15s; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); }
+.hero img.bg.cover { object-position: center 25%; filter: blur(2px) saturate(1.1); transform: scale(1.05); }
+.hero-alt { color: rgba(255,255,255,.7); font-size: 15px; margin: -6px 0 10px; }
+.hero-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(10,10,18,.45); backdrop-filter: blur(10px); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .2s, background .2s; z-index: 3; }
+.hero:hover .hero-arrow { opacity: 1; }
+.hero-arrow:hover { background: rgba(10,10,18,.75); }
+.hero-arrow.left { left: 14px; } .hero-arrow.right { right: 14px; }
+.hero .content .copy-btn { width: auto; padding: 0 14px; height: 40px; border-radius: 99px; background: rgba(255,255,255,.12); }
+.home-group { margin: 34px 0 -6px; }
+.group-title { font-size: 26px; letter-spacing: -0.02em; margin: 0; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }

@@ -82,7 +82,7 @@ function CurrentPage({ page }: { page: Page }) {
     case "anilist": return <AniListPage />;
     case "lists": return <ListsPage />;
     case "panel": return <PanelPage panel={page.panel} />;
-    case "search": return <GlobalSearchPage />;
+    case "search": return <GlobalSearchPage initial={page.q} />;
     case "explore": return <ExplorePage />;
     case "list": return <ListPage listId={page.listId} />;
     case "settings": return <SettingsPage />;

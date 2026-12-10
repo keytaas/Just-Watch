@@ -12,7 +12,7 @@ export type Page =
   | { id: "lists" }
   | { id: "panel"; panel: "video" | "anime" | "manga" | "jav" | "hentai" | "hmanga" }
   | { id: "explore" }
-  | { id: "search" }
+  | { id: "search"; q?: string }
   | { id: "list"; listId: string }
   | { id: "settings" };
 

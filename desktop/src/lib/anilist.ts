@@ -197,3 +197,28 @@ export const numberIn = (name: string) => {
   const m = name.match(/(?:ep(?:isod(?:e|io))?|cap(?:[ií]tulo)?|ch(?:apter)?|#)\s*\.?\s*(\d+)/i) || name.match(/(\d+)(?!.*\d)/);
   return m ? Number(m[1]) : 0;
 };
+
+
+/** Lo que muestra Inicio: estrenos en emisión y populares de la temporada, con banner grande. */
+export interface Showcase { id: number; title: { romaji: string; english?: string }; bannerImage?: string; coverImage: { extraLarge?: string; large: string; color?: string }; description?: string; genres?: string[]; averageScore?: number; format?: string; episodes?: number; type: MediaKind }
+
+const SHOW = "id type title { romaji english } bannerImage coverImage { extraLarge large color } description(asHtml:false) genres averageScore format episodes chapters";
+const showcaseCache = new Map<string, Promise<Showcase[]>>();
+
+export function showcase(kind: "trending" | "popular" | "manga", adult = false): Promise<Showcase[]> {
+  const key = `${kind}:${adult}`;
+  if (!showcaseCache.has(key)) {
+    const q = kind === "manga"
+      ? `query($a:Boolean){ Page(perPage:24){ media(type:MANGA, sort:TRENDING_DESC, isAdult:$a, countryOfOrigin:"JP"){ ${SHOW} } } }`
+      : kind === "trending"
+        ? `query($a:Boolean){ Page(perPage:24){ media(type:ANIME, sort:TRENDING_DESC, status:RELEASING, isAdult:$a){ ${SHOW} } } }`
+        : `query($a:Boolean){ Page(perPage:24){ media(type:ANIME, sort:POPULARITY_DESC, status_in:[RELEASING,FINISHED], startDate_greater:${(new Date().getFullYear() - 1) * 10000}, isAdult:$a){ ${SHOW} } } }`;
+    const pr = gql<{ Page: { media: Showcase[] } }>(q, { a: adult }).then((d) => d.Page.media);
+    pr.catch(() => showcaseCache.delete(key));
+    showcaseCache.set(key, pr);
+  }
+  return showcaseCache.get(key)!;
+}
+
+/** Nombre para buscar en las fuentes: inglés si lo hay, si no romaji. */
+export const searchName = (m: { title: { romaji: string; english?: string } }) => m.title.english || m.title.romaji;
