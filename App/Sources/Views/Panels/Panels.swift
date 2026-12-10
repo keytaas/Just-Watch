@@ -539,10 +539,10 @@ struct GlobalSearchView: View {
             Group {
                 if query.trimmingCharacters(in: .whitespaces).count >= 2 {
                     PanelSearchResults(query: query, sections: AppSection.allCases, extCategories: cats,
-                                       includeManga: true, includeMusic: true, global: true)
+                                       includeManga: true, includeMusic: false, global: true)
                 } else {
                     EmptyStateView(icon: "sparkle.magnifyingglass", title: "Buscador global",
-                                   message: "Películas, series, TV, anime, manga y música a la vez. Escriba al menos 2 letras.")
+                                   message: "Películas, series, TV, anime y manga a la vez. Escriba al menos 2 letras.")
                         .padding(.top, 60)
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
@@ -550,6 +550,11 @@ struct GlobalSearchView: View {
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Buscar")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Lo que sea…")
+            .onChange(of: model.searchRequest, initial: true) { _, q in
+                guard !showsClose, let q else { return }
+                query = q
+                model.searchRequest = nil
+            }
             .toolbar { if showsClose { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } } }
             .appDestinations()
         }

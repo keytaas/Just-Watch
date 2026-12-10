@@ -192,6 +192,60 @@ final class AniList {
         return ((d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any])?["progress"] as? Int
     }
 
+    // MARK: Escaparate (Inicio)
+
+    struct Showcase: Identifiable, Hashable {
+        let id: Int
+        let romaji: String
+        let english: String?
+        let banner: URL?
+        let cover: URL?
+        let color: String?
+        let synopsis: String
+        let genres: [String]
+        let score: Int?
+        let format: String?
+        let count: Int?
+        let isManga: Bool
+        /// Para buscar en las fuentes: inglés si lo hay, si no romaji.
+        var searchName: String { english?.isEmpty == false ? english! : romaji }
+    }
+    enum ShowcaseKind: String { case trending, popular, manga }
+    @ObservationIgnored private var showcaseCache: [String: [Showcase]] = [:]
+
+    /// Estrenos, populares del último año o manga en tendencia (sin sesión). Se guarda en memoria.
+    func showcase(_ kind: ShowcaseKind, adult: Bool = false) async -> [Showcase] {
+        let key = "\(kind.rawValue):\(adult)"
+        if let c = showcaseCache[key] { return c }
+        let fields = "id type title { romaji english } bannerImage coverImage { extraLarge large color } description(asHtml:false) genres averageScore format episodes chapters"
+        let year = Calendar.current.component(.year, from: Date()) - 1
+        let q: String
+        switch kind {
+        case .manga: q = "query($a:Boolean){ Page(perPage:24){ media(type:MANGA, sort:TRENDING_DESC, isAdult:$a, countryOfOrigin:\"JP\"){ \(fields) } } }"
+        case .trending: q = "query($a:Boolean){ Page(perPage:24){ media(type:ANIME, sort:TRENDING_DESC, status:RELEASING, isAdult:$a){ \(fields) } } }"
+        case .popular: q = "query($a:Boolean){ Page(perPage:24){ media(type:ANIME, sort:POPULARITY_DESC, status_in:[RELEASING,FINISHED], startDate_greater:\(year * 10000), isAdult:$a){ \(fields) } } }"
+        }
+        guard let d = try? await gql(q, ["a": adult]),
+              let media = (d["Page"] as? [String: Any])?["media"] as? [[String: Any]] else { return [] }
+        let list: [Showcase] = media.compactMap { m in
+            guard let id = m["id"] as? Int, let t = m["title"] as? [String: Any], let r = t["romaji"] as? String else { return nil }
+            let cover = m["coverImage"] as? [String: Any]
+            let raw = (m["description"] as? String) ?? ""
+            let clean = raw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "\n\n", with: "\n")
+            return Showcase(id: id, romaji: r, english: t["english"] as? String,
+                            banner: (m["bannerImage"] as? String).flatMap(URL.init(string:)),
+                            cover: ((cover?["extraLarge"] as? String) ?? (cover?["large"] as? String)).flatMap(URL.init(string:)),
+                            color: cover?["color"] as? String, synopsis: clean,
+                            genres: (m["genres"] as? [String]) ?? [], score: m["averageScore"] as? Int,
+                            format: m["format"] as? String,
+                            count: (m["episodes"] as? Int) ?? (m["chapters"] as? Int),
+                            isManga: (m["type"] as? String) == "MANGA")
+        }
+        if !list.isEmpty { showcaseCache[key] = list }
+        return list
+    }
+
     /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.
     func malID(for title: String) async throws -> Int? {
         let key = Self.normalize(title)

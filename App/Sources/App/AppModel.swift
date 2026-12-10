@@ -60,6 +60,15 @@ final class AppModel {
 
     // MARK: Estado en memoria
     var adultUnlocked = false
+    /// Pestaña abierta y búsqueda pedida desde otra pantalla (p. ej. «Ver ahora» del carrusel).
+    var tab = 0
+    var searchRequest: String?
+
+    /// Abre el buscador global con un texto.
+    func search(_ q: String) {
+        searchRequest = q
+        tab = 2
+    }
     private(set) var isLoading = false
     private(set) var hasLoaded = false
     private(set) var errors: [String] = []
@@ -340,7 +349,21 @@ final class AppModel {
         switch entry.kind {
         case .media: entry.media.map { isHidden($0) } ?? true
         case .manga: entry.manga.map { isMangaHidden($0) } ?? true
-        case .ext: !adultAccessible
+        case .ext: !adultAccessible && !["anime", "mangaGeneral"].contains(entry.extCategory ?? "")
+        }
+    }
+
+    /// «Me gusta»: favoritos de fuentes integradas y de servidores en una sola lista.
+    var likedEntries: [SavedEntry] {
+        (extFavorites + favorites.map(SavedEntry.media)).filter { !isHidden($0) }
+    }
+
+    /// Etiqueta corta con la fuente de una entrada guardada.
+    func sourceTag(of e: SavedEntry) -> String? {
+        switch e.kind {
+        case .media: e.media.flatMap { m in sources.first { $0.id == m.sourceID }?.name }
+        case .manga: "MangaDex"
+        case .ext: e.extID.flatMap { id in ExtensionHub.shared.builtins.first { $0.id == id }?.name }
         }
     }
 
