@@ -103,6 +103,8 @@ final class ExtensionHub {
             for file in files {
                 guard let code = try? String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8),
                       let meta = Self.sources(in: code) else { continue }
+                // MangaDex ya está en la app (nativo, con listas y login): no se duplica con la del repo.
+                if (meta["id"] as? Int) == 720100 { continue }
                 let nsfw = meta["isNsfw"] as? Bool ?? false
                 let anime = (meta["itemType"] as? Int) == 1
                 let category: ExtensionInfo.Category = folder == "manga" ? (nsfw ? .manga : .mangaGeneral) : folder == "jav" ? .jav : (nsfw ? .hentai : .anime)

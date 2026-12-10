@@ -36,7 +36,7 @@ function bundled(): BuiltinExt[] {
 export function builtins(): BuiltinExt[] {
   const { files } = privRepo.get();
   const shared = files["_shared.js"]?.code ?? "";
-  return bundled().concat(Object.entries(files).flatMap(([path, f]) => {
+  const repo: BuiltinExt[] = Object.entries(files).flatMap(([path, f]) => {
     const parts = path.split("/");
     if (parts.length !== 2 || !path.endsWith(".js")) return [];
     const m = f.code.match(/const mangayomiSources = (\[[\s\S]*?\]);/);
@@ -46,7 +46,10 @@ export function builtins(): BuiltinExt[] {
     const folder = parts[0];
     const category: ExtCategory = folder === "manga" ? "manga" : folder === "jav" ? "jav" : src.isNsfw ? "hentai" : "anime";
     return [{ ...src, sourceCodeLanguage: 1, sourceCodeUrl: "", code: `${shared}\n${f.code}`, category, builtin: true as const, repo: "privado" }];
-  }));
+  });
+  // Si el repo privado ya trae la misma fuente (MangaDex), manda la del repo, que se actualiza sin compilar.
+  const ids = new Set(repo.map((x) => String(x.id)));
+  return bundled().filter((b) => !ids.has(String(b.id))).concat(repo);
 }
 
 /** Acepta https://github.com/dueño/repo, …/tree/rama/carpeta o dueño/repo. */
