@@ -30,6 +30,8 @@ export interface Song {
   duration?: string;
   /** Sección del historial ("Hoy", "Ayer", "Esta semana"…). */
   group?: string;
+  /** Audio directo (música de su Jellyfin); sin esto es un vídeo de YouTube. */
+  src?: string;
 }
 
 const text = (o: any): string => (o?.runs ? o.runs.map((r: any) => r.text).join("") : o?.simpleText ?? "");
@@ -93,14 +95,18 @@ function walkSongs(json: any): Song[] {
 
 /** Búsqueda en YouTube normal (vídeos largos, mixes, directos): API pública de búsqueda, sin sesión. */
 export async function searchYouTube(q: string): Promise<Song[]> {
-  const { fetch } = await import("@tauri-apps/plugin-http");
-  const r = await fetch("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query: q, params: "EgIQAQ%3D%3D", context: { client: { clientName: "WEB", clientVersion: "2.20251201.00.00", hl: "es", gl: "ES" } } }),
+  // Por el cliente HTTP de la app (Rust): desde la webview, YouTube ve un Origin extraño y responde 403.
+  const { invoke } = await import("@tauri-apps/api/core");
+  const r = await invoke<{ statusCode: number; body: string }>("ext_http", {
+    req: {
+      method: "POST",
+      url: "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
+      headers: { "Content-Type": "application/json", Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/", "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": "2.20251201.00.00" },
+      body: JSON.stringify({ query: q, params: "EgIQAQ%3D%3D", context: { client: { clientName: "WEB", clientVersion: "2.20251201.00.00", hl: "es", gl: "ES" } } }),
+    },
   });
-  if (!r.ok) throw new Error(`YouTube respondió ${r.status}`);
-  const j = await r.json();
+  if (r.statusCode < 200 || r.statusCode >= 300) throw new Error(`YouTube respondió ${r.statusCode}`);
+  const j = JSON.parse(r.body);
   const out: Song[] = [];
   const walk = (o: any) => {
     if (!o || typeof o !== "object") return;

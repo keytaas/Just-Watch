@@ -23,8 +23,8 @@ export function MusicBar() {
             <small>{m.error ?? s.artist}</small>
           </div>
           <div className="mb-actions">
-            <LikeButton id={s.videoId} />
-            <DownloadButton id={s.videoId} />
+            {!s.src && <LikeButton id={s.videoId} />}
+            {!s.src && <DownloadButton id={s.videoId} />}
             <CopyButton text={s.artist ? `${s.title} - ${s.artist}` : s.title} size={14} />
           </div>
           <div className="mb-center">
@@ -49,7 +49,7 @@ export function MusicBar() {
             <Volume2 size={15} className="muted" />
             <input type="range" min={0} max={100} value={m.volume} onChange={(e) => setVolume(Number(e.target.value))} style={{ width: 80 }} />
             <button className="icon-btn" onClick={() => setShowQueue(!showQueue)} title="Cola"><ListMusic size={16} /></button>
-            <button className="icon-btn" onClick={() => { if (m.playing) toggle(); ytmPlay(s.videoId); }} title="Abrir en la ventana de YouTube Music"><ExternalLink size={15} /></button>
+            {!s.src && <button className="icon-btn" onClick={() => { if (m.playing) toggle(); ytmPlay(s.videoId); }} title="Abrir en la ventana de YouTube Music"><ExternalLink size={15} /></button>}
             <button className="icon-btn" onClick={stop} title="Cerrar"><X size={16} /></button>
           </div>
           <AnimatePresence>

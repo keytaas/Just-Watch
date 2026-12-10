@@ -5,6 +5,8 @@ import { CopyButton, Empty, PageWrap, Spinner, Tabs, Shelf } from "../components
 import { DownloadButton, LikeButton, likedIds, sentIds } from "../components/MusicButtons";
 import { playSongs, useMusic } from "../lib/musicplayer";
 import { errText, toast } from "../lib/ui";
+import { settings, type SourceConfig } from "../lib/store";
+import { jfMusicHome, jfMusicSearch, jfMusicSongs, type JfTile } from "../lib/moresources";
 import { account, home, queueOf, search, searchYouTube, suggestions, type HomeItem, type HomeShelf, history, liked, playlists, playlistSongs, rate, sendToMaster, setDownloadList, downloadList, stats, ytm, ytmLogin, ytmLogout, ytmSetCookies, type Song, type YtPlaylist } from "../lib/ytmusic";
 
 /** Elegir la lista de YouTube a la que van las descargas. */
@@ -44,8 +46,8 @@ function SongList({ songs }: { songs: Song[] }) {
               <div style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.artist}{s.album ? ` · ${s.album}` : ""}</small></div>
               <small className="muted">{s.duration}</small>
               <CopyButton text={s.artist ? `${s.title} - ${s.artist}` : s.title} size={14} />
-              <LikeButton id={s.videoId} />
-              <DownloadButton id={s.videoId} />
+              {!s.src && <LikeButton id={s.videoId} />}
+              {!s.src && <DownloadButton id={s.videoId} />}
             </motion.div>
           </div>
         );
@@ -165,7 +167,8 @@ function Login() {
 
 export function MusicPage() {
   const { loggedIn } = ytm.use();
-  const [tab, setTab] = useState<"feed" | "search" | "history" | "liked" | "lists" | "stats">("feed");
+  const hasServer = settings.use().sources.some((x) => x.kind === "jellyfin");
+  const [tab, setTab] = useState<"feed" | "search" | "history" | "liked" | "lists" | "stats" | "server">("feed");
   const [lists, setLists] = useState<YtPlaylist[] | null>(null);
   const [open, setOpen] = useState<{ pl: YtPlaylist; songs: Song[] | null } | null>(null);
   const [hist, setHist] = useState<Song[] | null>(null);
@@ -190,7 +193,13 @@ export function MusicPage() {
   useEffect(() => { if (loggedIn) load(); }, [loggedIn]);
   const st = useMemo(() => stats(hist ?? []), [hist]);
 
-  if (!loggedIn) return <PageWrap><div className="eyebrow">● YouTube Music</div><h1 className="page-title">Música</h1><Login /></PageWrap>;
+  if (!loggedIn) return (
+    <PageWrap>
+      <div className="eyebrow">● YouTube Music</div><h1 className="page-title">Música</h1>
+      <Login />
+      {hasServer && <><div className="row-head"><h2>Mi servidor</h2></div><ServerMusic /></>}
+    </PageWrap>
+  );
 
   return (
     <PageWrap>
@@ -206,7 +215,8 @@ export function MusicPage() {
         <button className="btn danger" onClick={ytmLogout}><LogOut size={15} /> Cerrar sesión</button>
       </div>
       {err && <p className="err">{err}</p>}
-      <Tabs id="music" value={tab} onChange={setTab} options={[{ id: "feed", label: "Mi feed" }, { id: "search", label: "Buscar" }, { id: "history", label: "Historial" }, { id: "liked", label: "Me gusta" }, { id: "lists", label: "Listas" }, { id: "stats", label: "Estadísticas" }]} />
+      <Tabs id="music" value={tab} onChange={setTab} options={[{ id: "feed", label: "Mi feed" }, { id: "search", label: "Buscar" }, { id: "history", label: "Historial" }, { id: "liked", label: "Me gusta" }, { id: "lists", label: "Listas" }, { id: "stats", label: "Estadísticas" }, ...(hasServer ? [{ id: "server" as const, label: "Mi servidor" }] : [])]} />
+      {tab === "server" && <ServerMusic />}
       {tab === "lists" && (open ? (
         <>
           <div className="row" style={{ marginBottom: 12 }}>
@@ -272,4 +282,77 @@ function ListCover({ pl }: { pl: YtPlaylist }) {
   if (thumbs && thumbs.length >= 4) return <div className="list-cover">{thumbs.map((t, i) => <img key={i} loading="lazy" decoding="async" src={t} alt="" referrerPolicy="no-referrer" />)}</div>;
   if (thumbs && thumbs.length) return <div className="list-cover single"><img loading="lazy" decoding="async" src={thumbs[0]} alt="" referrerPolicy="no-referrer" /></div>;
   return <div className="list-cover single"><Music2 size={40} /></div>;
+}
+
+type JellyCfg = Extract<SourceConfig, { kind: "jellyfin" }>;
+
+/** «Mi servidor»: la música de su Jellyfin (listas, álbumes y búsqueda), en el mismo reproductor. */
+function ServerMusic() {
+  const servers = settings.use().sources.filter((x): x is JellyCfg => x.kind === "jellyfin");
+  const [sid, setSid] = useState(servers[0]?.id);
+  const srv = servers.find((x) => x.id === sid) ?? servers[0];
+  const [home, setHome] = useState<{ lists: JfTile[]; albums: JfTile[] } | null>(null);
+  const [open, setOpen] = useState<{ tile: JfTile; songs: Song[] | null } | null>(null);
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<Song[] | "loading" | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!srv) return;
+    setHome(null); setErr(""); setOpen(null); setFound(null);
+    jfMusicHome(srv).then(setHome).catch((e) => { setErr(errText(e)); setHome({ lists: [], albums: [] }); });
+  }, [srv?.id]);
+  if (!srv) return null;
+  const openTile = (tile: JfTile) => {
+    setOpen({ tile, songs: null });
+    jfMusicSongs(srv, tile).then((songs) => setOpen({ tile, songs })).catch((e) => { toast(errText(e), "err"); setOpen(null); });
+  };
+  const find = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!q.trim()) { setFound(null); return; }
+    setFound("loading");
+    jfMusicSearch(srv, q.trim()).then(setFound).catch((x) => { toast(errText(x), "err"); setFound(null); });
+  };
+  const Tiles = ({ list }: { list: JfTile[] }) => (
+    <div className="lists-grid">
+      {list.map((t, i) => (
+        <motion.div key={t.id} className="list-tile" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 20) * 0.03 }} whileHover={{ y: -6 }} onClick={() => openTile(t)}>
+          <div className="list-cover single">{t.thumb ? <img loading="lazy" decoding="async" src={t.thumb} alt="" /> : <Music2 size={40} />}</div>
+          <div className="card-title">{t.name}</div>
+          <div className="card-sub">{t.sub}</div>
+        </motion.div>
+      ))}
+    </div>
+  );
+  if (open) return (
+    <>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <button className="btn small" onClick={() => setOpen(null)}><ArrowLeft size={14} /> Mi servidor</button>
+        <h2 style={{ margin: 0 }}>{open.tile.name}</h2>
+      </div>
+      {open.songs ? (open.songs.length ? <SongList songs={open.songs} /> : <Empty icon="(・・;)" title="No tiene canciones" />) : <Spinner />}
+    </>
+  );
+  return (
+    <>
+      <form className="music-search" onSubmit={find}>
+        <div className="row" style={{ gap: 8 }}>
+          <input className="input grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Buscar canciones en ${srv.name}…`} />
+          <button className="btn primary" type="submit"><SearchIcon size={15} /> Buscar</button>
+          {servers.length > 1 && (
+            <select className="input" value={srv.id} onChange={(e) => setSid(e.target.value)} style={{ width: "auto" }}>
+              {servers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          )}
+        </div>
+      </form>
+      {err && <p className="err">{err}</p>}
+      {found === "loading" ? <Spinner /> : found ? (found.length ? <SongList songs={found} /> : <Empty icon="(・・;)" title="Sin resultados" />) : !home ? <Spinner /> : (
+        <>
+          {home.lists.length > 0 && <><div className="row-head"><h2>Listas</h2></div><Tiles list={home.lists} /></>}
+          {home.albums.length > 0 && <><div className="row-head"><h2>Álbumes recientes</h2></div><Tiles list={home.albums} /></>}
+          {!home.lists.length && !home.albums.length && !err && <Empty icon="♪" title="Su servidor no tiene música" />}
+        </>
+      )}
+    </>
+  );
 }

@@ -375,3 +375,64 @@ export async function davItems(s: Dav, categoryId: string): Promise<Item[]> {
 export async function davTest(s: Dav) {
   await propfind(s, davRoot(s));
 }
+
+// ---------- Música de Jellyfin (pestaña «Mi servidor» de Música) ----------
+
+export interface JfTile { id: string; name: string; sub: string; thumb?: string; kind: "album" | "playlist" | "artist" }
+
+const jfImg = (s: Jelly, d: Record<string, any>, size = 300) => {
+  const tag = d.ImageTags?.Primary;
+  if (tag) return `${jfBase(s)}/Items/${d.Id}/Images/Primary?maxHeight=${size}&tag=${tag}`;
+  if (d.AlbumId && d.AlbumPrimaryImageTag) return `${jfBase(s)}/Items/${d.AlbumId}/Images/Primary?maxHeight=${size}&tag=${d.AlbumPrimaryImageTag}`;
+  return undefined;
+};
+
+/** Audio en mp3/aac directo (sin HLS) para el reproductor de la app. */
+const jfAudio = (s: Jelly, token: string, id: string) =>
+  `${jfBase(s)}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac,ogg,opus,webm&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=320000`;
+
+function jfSong(s: Jelly, token: string, d: Record<string, any>) {
+  const secs = d.RunTimeTicks ? Math.round(d.RunTimeTicks / 1e7) : 0;
+  return {
+    videoId: `jf:${d.Id}`,
+    title: d.Name as string,
+    artist: ((d.Artists as string[] | undefined)?.join(", ") || d.AlbumArtist || "") as string,
+    album: d.Album as string | undefined,
+    thumb: jfImg(s, d),
+    duration: secs ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : undefined,
+    src: jfAudio(s, token, d.Id),
+  };
+}
+
+/** Listas de canciones y álbumes recientes de su servidor. */
+export async function jfMusicHome(s: Jelly): Promise<{ lists: JfTile[]; albums: JfTile[] }> {
+  const { token, user } = await jfLogin(s);
+  const [pls, albums] = await Promise.all([
+    jfCall(s, `Users/${user}/Items`, { IncludeItemTypes: "Playlist", Recursive: "true", SortBy: "SortName", Fields: "MediaType,ChildCount" }, token),
+    jfCall(s, `Users/${user}/Items`, { IncludeItemTypes: "MusicAlbum", Recursive: "true", SortBy: "DateCreated", SortOrder: "Descending", Limit: "60" }, token),
+  ]);
+  const lists = ((pls.Items ?? []) as Record<string, any>[]).filter((x) => !x.MediaType || x.MediaType === "Audio");
+  // Sin MediaType: se mira el primer elemento para no mezclar listas de vídeo.
+  const first = await Promise.all(lists.map((p) => p.MediaType ? Promise.resolve("Audio")
+    : jfCall(s, `Playlists/${p.Id}/Items`, { UserId: user, Limit: "1" }, token).then((d) => (d.Items?.[0]?.Type as string) ?? "", () => "")));
+  return {
+    lists: lists.filter((_, i) => first[i] === "Audio").map((x) => ({ id: x.Id, name: x.Name, sub: x.ChildCount ? `${x.ChildCount} canciones` : "Lista", thumb: jfImg(s, x), kind: "playlist" as const })),
+    albums: ((albums.Items ?? []) as Record<string, any>[]).map((x) => ({ id: x.Id, name: x.Name, sub: x.AlbumArtist ?? (x.Artists?.[0] ?? ""), thumb: jfImg(s, x), kind: "album" as const })),
+  };
+}
+
+/** Canciones de un álbum o una lista. */
+export async function jfMusicSongs(s: Jelly, tile: JfTile) {
+  const { token, user } = await jfLogin(s);
+  const d = tile.kind === "playlist"
+    ? await jfCall(s, `Playlists/${tile.id}/Items`, { UserId: user }, token)
+    : await jfCall(s, `Users/${user}/Items`, { ParentId: tile.id, IncludeItemTypes: "Audio", Recursive: "true", SortBy: "ParentIndexNumber,IndexNumber,SortName" }, token);
+  return ((d.Items ?? []) as Record<string, any>[]).filter((x) => x.Type === "Audio").map((x) => jfSong(s, token, x));
+}
+
+/** Busca canciones en su servidor. */
+export async function jfMusicSearch(s: Jelly, q: string) {
+  const { token, user } = await jfLogin(s);
+  const d = await jfCall(s, `Users/${user}/Items`, { SearchTerm: q, IncludeItemTypes: "Audio", Recursive: "true", Limit: "100" }, token);
+  return ((d.Items ?? []) as Record<string, any>[]).map((x) => jfSong(s, token, x));
+}
