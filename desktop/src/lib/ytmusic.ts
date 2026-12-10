@@ -91,6 +91,31 @@ function walkSongs(json: any): Song[] {
   return out;
 }
 
+/** Búsqueda en YouTube normal (vídeos largos, mixes, directos): API pública de búsqueda, sin sesión. */
+export async function searchYouTube(q: string): Promise<Song[]> {
+  const { fetch } = await import("@tauri-apps/plugin-http");
+  const r = await fetch("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: q, params: "EgIQAQ%3D%3D", context: { client: { clientName: "WEB", clientVersion: "2.20251201.00.00", hl: "es", gl: "ES" } } }),
+  });
+  if (!r.ok) throw new Error(`YouTube respondió ${r.status}`);
+  const j = await r.json();
+  const out: Song[] = [];
+  const walk = (o: any) => {
+    if (!o || typeof o !== "object") return;
+    const v = o.videoRenderer;
+    if (v?.videoId && !out.some((x) => x.videoId === v.videoId)) {
+      const live = (v.badges ?? []).some((b: any) => /LIVE/.test(b?.metadataBadgeRenderer?.style ?? "")) || !v.lengthText;
+      out.push({ videoId: v.videoId, title: text(v.title), artist: text(v.ownerText ?? v.longBylineText), thumb: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`, duration: live ? "EN VIVO" : text(v.lengthText) || undefined });
+      return;
+    }
+    for (const k in o) walk(o[k]);
+  };
+  walk(j.contents);
+  return out;
+}
+
 export const search = async (q: string) => walkSongs(await call("search", { query: q, params: "EgWKAQIIAWoMEA4QChADEAQQCRAF" }));
 export const history = async () => walkSongs(await call("browse", { browseId: "FEmusic_history" }));
 export const liked = async () => walkSongs(await call("browse", { browseId: "VLLM" }));

@@ -13,6 +13,8 @@ export interface MusicState {
   time: number;
   duration: number;
   volume: number;
+  /** Emisión en directo (estaciones 24/7): sin barra de avance. */
+  live?: boolean;
   error?: string;
 }
 
@@ -23,6 +25,15 @@ export const useMusic = () => useSyncExternalStore((f) => (subs.add(f), () => su
 export const current = () => state.queue[state.index];
 
 // ---------------------------------------------------------------- IFrame API
+/** En directo: lo dice YouTube, o el tiempo va muy por delante de la duración (las estaciones 24/7 dan horas raras). */
+function isLive() {
+  try {
+    if (yt?.getVideoData?.()?.isLive) return true;
+    const d = yt?.getDuration?.() ?? 0, t = yt?.getCurrentTime?.() ?? 0;
+    return d > 0 && (t > d + 30 || d > 60 * 60 * 24);
+  } catch { return false; }
+}
+
 declare global { interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void } }
 let yt: any = null;
 let ready: Promise<any> | null = null;
@@ -47,7 +58,7 @@ function api(): Promise<any> {
           onReady: () => { yt.setVolume(state.volume); resolve(yt); },
           onStateChange: (e: any) => {
             const S = window.YT.PlayerState;
-            if (e.data === S.PLAYING) set({ playing: true, loading: false, duration: yt.getDuration() || state.duration, error: undefined });
+            if (e.data === S.PLAYING) set({ playing: true, loading: false, duration: yt.getDuration() || state.duration, live: isLive(), error: undefined });
             else if (e.data === S.PAUSED) set({ playing: false });
             else if (e.data === S.BUFFERING) set({ loading: true });
             else if (e.data === S.ENDED) next(true);
@@ -71,7 +82,7 @@ function api(): Promise<any> {
   });
   clearInterval(tick);
   tick = window.setInterval(() => {
-    if (yt?.getCurrentTime && state.playing) set({ time: yt.getCurrentTime(), duration: yt.getDuration() || state.duration });
+    if (yt?.getCurrentTime && state.playing) set({ time: yt.getCurrentTime(), duration: yt.getDuration() || state.duration, live: isLive() });
   }, 500);
   return ready;
 }
@@ -79,7 +90,7 @@ function api(): Promise<any> {
 async function load(index: number) {
   const s = state.queue[index];
   if (!s) return;
-  set({ index, loading: true, time: 0, duration: 0, error: undefined });
+  set({ index, loading: true, time: 0, duration: 0, live: false, error: undefined });
   const p = await api();
   p.loadVideoById(s.videoId);
 }

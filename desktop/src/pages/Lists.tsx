@@ -1,7 +1,7 @@
 import { motion, Reorder } from "framer-motion";
 import { ArrowLeft, ListVideo, Pencil, Play, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { Card, Empty, PageWrap } from "../components/common";
+import { Card, Empty, PageWrap, Shelf } from "../components/common";
 import { createList, deleteList, favToRef, hiddenRef, openRef, renameList, setEntries, type SavedRef, type UserList } from "../lib/lists";
 import { library, settings } from "../lib/store";
 import { go, play, ui } from "../lib/ui";
@@ -31,9 +31,9 @@ export function ListsPage() {
       {continuing.length > 0 && (
         <>
           <div className="row-head"><h2>Continuar viendo</h2></div>
-          <div className="hscroll" style={{ marginBottom: 24 }}>
+          <Shelf className="hscroll" style={{ marginBottom: 24 }}>
             {continuing.map((h, i) => <Card key={h.key} index={i} title={h.title} sub={h.subtitle} src={h.poster} shape="wide" progress={h.position / h.duration} onClick={() => play(h.play)} />)}
-          </div>
+          </Shelf>
         </>
       )}
       <div className="row-head"><h2>Mis listas</h2></div>

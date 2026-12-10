@@ -3,6 +3,8 @@ import { ExternalLink, ListMusic, Pause, Play, SkipBack, SkipForward, Volume2, X
 import { useState } from "react";
 import { jump, next, prev, seek, setVolume, stop, toggle, useMusic } from "../lib/musicplayer";
 import { ytmPlay } from "../lib/ytmusic";
+import { CopyButton } from "./common";
+import { DownloadButton, LikeButton } from "./MusicButtons";
 
 const mmss = (s: number) => (isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
 
@@ -20,6 +22,11 @@ export function MusicBar() {
             <b>{s.title}</b>
             <small>{m.error ?? s.artist}</small>
           </div>
+          <div className="mb-actions">
+            <LikeButton id={s.videoId} />
+            <DownloadButton id={s.videoId} />
+            <CopyButton text={s.artist ? `${s.title} - ${s.artist}` : s.title} size={14} />
+          </div>
           <div className="mb-center">
             <div className="mb-buttons">
               <button className="icon-btn" onClick={prev} title="Anterior"><SkipBack size={16} /></button>
@@ -28,11 +35,15 @@ export function MusicBar() {
               </motion.button>
               <button className="icon-btn" onClick={() => next()} title="Siguiente"><SkipForward size={16} /></button>
             </div>
-            <div className="mb-seek">
-              <small>{mmss(m.time)}</small>
-              <input type="range" min={0} max={Math.max(m.duration, 1)} step={1} value={Math.min(m.time, m.duration || 0)} onChange={(e) => seek(Number(e.target.value))} />
-              <small>{mmss(m.duration)}</small>
-            </div>
+            {m.live ? (
+              <div className="mb-seek mb-live"><span className="live-dot" /> EN VIVO</div>
+            ) : (
+              <div className="mb-seek">
+                <small>{mmss(m.time)}</small>
+                <input type="range" min={0} max={Math.max(m.duration, 1)} step={1} value={Math.min(m.time, m.duration || 0)} onChange={(e) => seek(Number(e.target.value))} />
+                <small>{mmss(m.duration)}</small>
+              </div>
+            )}
           </div>
           <div className="mb-right">
             <Volume2 size={15} className="muted" />

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Lock, Play, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Card, Chips, Empty, PageWrap, Spinner } from "../components/common";
+import { Card, Chips, Empty, PageWrap, Spinner, Shelf } from "../components/common";
 import { categories, classify, items, playHeaders, SECTIONS, streamUrl, type Category, type Item, type Kind, type SectionId } from "../lib/catalog";
 import { library, settings } from "../lib/store";
 import { favToRef, hiddenRef, openRef } from "../lib/lists";
@@ -36,11 +36,11 @@ export function ExtSourceRow({ e }: { e: Installed }) {
       {!items ? <div className="hscroll"><div className="spinner" style={{ margin: 30 }} /></div> : items.length === 0 ? (
         <p className="muted" style={{ fontSize: 13 }}>{err ? `No respondió: ${err}` : "Sin resultados"}</p>
       ) : (
-        <div className="hscroll">
+        <Shelf className="hscroll">
           {items.map((it, i) => (
             <Card key={it.link + i} index={i} title={it.name} src={img(it.imageUrl)} onClick={() => ui.set({ overlay: { kind: "ext", extId: String(e.id), link: it.link, name: it.name, imageUrl: img(it.imageUrl) } })} />
           ))}
-        </div>
+        </Shelf>
       )}
     </>
   );
@@ -196,9 +196,9 @@ function Row({ section }: { section: SectionId }) {
   return (
     <>
       <div className="row-head"><h2>{meta.title}</h2><button className="link" onClick={() => go({ id: "section", section })}>Ver todo</button></div>
-      <div className="hscroll">
+      <Shelf className="hscroll">
         {list.map((i, idx) => <Card key={i.id + idx} index={idx} title={i.name} src={i.poster} shape={i.kind === "live" ? "wide" : "tall"} onClick={() => openItem(i)} />)}
-      </div>
+      </Shelf>
     </>
   );
 }
@@ -263,17 +263,17 @@ export function HomePage() {
           {continuing.length > 0 && (
             <>
               <div className="row-head"><h2>Continuar viendo</h2></div>
-              <div className="hscroll">
+              <Shelf className="hscroll">
                 {continuing.map((h, i) => <Card key={h.key} index={i} title={h.title} sub={h.subtitle} src={h.poster} shape="wide" progress={h.position / h.duration} onClick={() => play(h.play)} />)}
-              </div>
+              </Shelf>
             </>
           )}
           {favs.length > 0 && (
             <>
               <div className="row-head"><h2>Mi lista</h2><button className="btn small" onClick={() => go({ id: "lists" })}>Ver todo</button></div>
-              <div className="hscroll">
+              <Shelf className="hscroll">
                 {favs.map((r, i) => <Card key={r.key} index={i} title={r.title} src={r.poster} onClick={() => openRef(r)} />)}
-              </div>
+              </Shelf>
             </>
           )}
           {(["anime", "movies", "series", "live"] as SectionId[]).map((sec) => <Row key={sec} section={sec} />)}

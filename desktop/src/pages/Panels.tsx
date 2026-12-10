@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Card, Chips, Empty, PageWrap, Spinner } from "../components/common";
+import { Card, Chips, Empty, PageWrap, Spinner, Shelf } from "../components/common";
 import { categories, classify, items, SECTIONS, type Category, type Item, type Kind, type SectionId } from "../lib/catalog";
 import { proxiedSync, proxyPort } from "../lib/native";
 import { settings } from "../lib/store";
@@ -119,9 +119,9 @@ function ExtResults({ e, q }: { e: Installed; q: string }) {
     <>
       <div className="row-head"><h2>{e.name}</h2></div>
       {!list ? <Spinner /> : (
-        <div className="hscroll">
+        <Shelf className="hscroll">
           {list.map((it, i) => <Card key={it.link + i} index={i} title={it.name} src={img(it.imageUrl)} onClick={() => ui.set({ overlay: { kind: "ext", extId: String(e.id), link: it.link, name: it.name, imageUrl: img(it.imageUrl) } })} />)}
-        </div>
+        </Shelf>
       )}
     </>
   );
