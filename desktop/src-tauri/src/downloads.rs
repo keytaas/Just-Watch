@@ -524,6 +524,9 @@ pub struct CbzRequest {
     /// Dentro de Importar, p. ej. "JustWatch/Manga/nhentai/<Título>".
     pub subfolder: String,
     pub meta: Option<SeriesMeta>,
+    /// Para «Descargados» (leer sin internet): las páginas sueltas en una carpeta en vez de un .cbz.
+    #[serde(default)]
+    pub as_folder: bool,
 }
 
 /// Descarga las páginas de un capítulo y las guarda como .cbz (ZIP sin compresión) en Importar,
@@ -572,6 +575,23 @@ async fn run_cbz(app: &AppHandle, req: CbzRequest, import_dir: String, cancel: A
         emit(app, Progress { id: id.clone(), stage: "downloading", received: (i + 1) as u64, total: Some(total), speed: 0.0, message: None, path: None });
     }
     let name = sanitize(&req.file_name);
+    if req.as_folder {
+        let stem = name.trim_end_matches(".cbz").to_string();
+        let target = dir.join(&stem);
+        let part = dir.join(format!(".{stem}.part"));
+        let _ = tokio::fs::remove_dir_all(&part).await;
+        tokio::fs::create_dir_all(&part).await.map_err(|e| e.to_string())?;
+        for (n, data) in files {
+            tokio::fs::write(part.join(n), data).await.map_err(|e| e.to_string())?;
+        }
+        let _ = tokio::fs::remove_dir_all(&target).await;
+        tokio::fs::rename(&part, &target).await.map_err(|e| e.to_string())?;
+        if let Some(meta) = &req.meta {
+            write_series_files(&client, &dir, meta).await;
+        }
+        emit(app, Progress { id, stage: "done", received: total, total: Some(total), speed: 0.0, message: None, path: Some(target.to_string_lossy().to_string()) });
+        return Ok(());
+    }
     let target = dir.join(&name);
     let part = dir.join(format!(".{name}.part"));
     let part2 = part.clone();
@@ -595,4 +615,64 @@ async fn run_cbz(app: &AppHandle, req: CbzRequest, import_dir: String, cancel: A
     }
     emit(app, Progress { id, stage: "done", received: total, total: Some(total), speed: 0.0, message: None, path: Some(target.to_string_lossy().to_string()) });
     Ok(())
+}
+
+// ---------- Descargados (en este equipo, para ver sin internet) ----------
+
+fn offline_root(app: &AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("Offline");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Solo rutas dentro de la carpeta de Descargados.
+fn inside_offline(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
+    let root = offline_root(app)?.canonicalize().map_err(|e| e.to_string())?;
+    let p = PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
+    if !p.starts_with(&root) || p == root {
+        return Err("Ruta fuera de Descargados".into());
+    }
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn offline_dir(app: AppHandle) -> Result<String, String> {
+    Ok(offline_root(&app)?.to_string_lossy().to_string())
+}
+
+/// Archivos de una carpeta de Descargados (las páginas de un capítulo), ordenados.
+#[tauri::command]
+pub fn offline_list(app: AppHandle, path: String) -> Result<Vec<String>, String> {
+    let dir = inside_offline(&app, &path)?;
+    let mut out: Vec<String> = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file() && !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| e.path().to_string_lossy().to_string())
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+/// Borra un capítulo, un episodio o una serie entera de Descargados.
+#[tauri::command]
+pub fn offline_remove(app: AppHandle, path: String) -> Result<(), String> {
+    let p = inside_offline(&app, &path)?;
+    if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) }.map_err(|e| e.to_string())
+}
+
+/// Tamaño en bytes (archivo o carpeta, un nivel).
+#[tauri::command]
+pub fn offline_size(app: AppHandle, path: String) -> Result<u64, String> {
+    let p = inside_offline(&app, &path)?;
+    if p.is_file() {
+        return Ok(std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0));
+    }
+    Ok(std::fs::read_dir(&p)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum())
 }

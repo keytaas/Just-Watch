@@ -23,6 +23,7 @@ type Overlay =
   | { kind: "item"; item: Item }
   | { kind: "ext"; extId: string; link: string; name: string; imageUrl?: string }
   | { kind: "reader"; extId: string; url: string; title: string; series?: string; chapter?: number }
+  | { kind: "offreader"; title: string; chapter: string; path: string }
   | null;
 
 export const ui = createStore<{ page: Page; player: PlayRequest | null; overlay: Overlay; toasts: Toast[]; hUnlocked: boolean }>("jw.ui.v1", {
