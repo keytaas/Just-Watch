@@ -4,7 +4,7 @@ import AVFoundation
 /// Intro corta: mientras carga se ve la mascota fija (pantalla de arranque de iOS); al abrir,
 /// esta vista sigue desde la misma imagen con ondas «Pulso», estrellas y un sonidito cósmico (~1,3 s).
 /// Se toca para saltarla. El sonido respeta el interruptor de silencio y no corta la música de otras apps.
-struct SplashView: View {
+struct IntroSplash: View {
     var onFinish: () -> Void
     @AppStorage("splash.sound") private var soundOn = true
     @State private var go = false

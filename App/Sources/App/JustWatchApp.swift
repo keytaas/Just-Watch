@@ -24,7 +24,7 @@ struct JustWatchApp: App {
                     .tint(Theme.accent)
                     .task { await PrivateRepo.shared.autoSync() }
                 if showSplash {
-                    SplashView { showSplash = false }
+                    IntroSplash { showSplash = false }
                         .transition(.opacity)
                         .zIndex(1)
                 }

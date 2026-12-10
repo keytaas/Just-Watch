@@ -3,7 +3,6 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showSplash = true
 
     var body: some View {
         ZStack {
@@ -12,17 +11,8 @@ struct RootView: View {
             } else {
                 MainTabView().transition(.opacity)
             }
-            if showSplash {
-                SplashView()
-                    .transition(.opacity.combined(with: .scale(scale: 1.15)))
-                    .zIndex(1)
-            }
         }
         .animation(.smooth(duration: 0.5), value: model.sources.isEmpty)
-        .task {
-            try? await Task.sleep(for: .milliseconds(1200))
-            withAnimation(.smooth(duration: 0.6)) { showSplash = false }
-        }
         .task { await model.refresh() }
         .task {
             SyncCenter.shared.attach(model)
