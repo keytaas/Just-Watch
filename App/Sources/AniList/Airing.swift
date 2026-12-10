@@ -120,7 +120,7 @@ struct AiringCalendarView: View {
             if al.loggedIn {
                 VStack(spacing: 6) {
                     Toggle("Solo lo que sigo", isOn: $mine)
-                    Toggle("Avisarme de episodios nuevos", isOn: $alerts)
+                    Toggle("Avisarme de episodios y capítulos nuevos", isOn: $alerts)
                         .onChange(of: alerts) { _, v in
                             AiringAlerts.enabled = v
                             Task { await AiringAlerts.refresh(showAdult: model.showAdult, force: true) }

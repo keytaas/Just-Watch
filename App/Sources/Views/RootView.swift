@@ -22,6 +22,7 @@ struct RootView: View {
             SyncCenter.shared.attach(model)
             await SyncCenter.shared.syncNow()
             await AiringAlerts.refresh(showAdult: model.showAdult)
+            await MangaAlerts.check(model: model)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
@@ -30,7 +31,10 @@ struct RootView: View {
             }
             if phase == .active {
                 SyncCenter.shared.wake()
-                Task { await AiringAlerts.refresh(showAdult: model.showAdult) }
+                Task {
+                    await AiringAlerts.refresh(showAdult: model.showAdult)
+                    await MangaAlerts.check(model: model)
+                }
             }
         }
     }
