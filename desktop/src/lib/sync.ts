@@ -76,9 +76,12 @@ interface Doc {
   v: 1;
   p: Record<string, PRec>;
   f: Record<string, FRec>;
+  /** Sesión de AniList (token; vacío = cerró sesión), para iniciarla en un equipo y tenerla en el otro. */
+  al?: { t: string; at: number };
 }
 
 const empty = (): Doc => ({ v: 1, p: {}, f: {} });
+const newer = (a?: Doc["al"], b?: Doc["al"]) => (!a ? b : !b ? a : a.at >= b.at ? a : b);
 
 export const syncState = createStore<{ enabled: boolean; journal: Doc; skew: number; last: number; error: string }>("jw.sync", {
   enabled: true,
@@ -146,7 +149,7 @@ function favRec(key: string, f: FavEntry, at: number): FRec | null {
 
 function setJournal(fn: (j: Doc) => void) {
   const j = syncState.get().journal;
-  const next: Doc = { v: 1, p: { ...j.p }, f: { ...j.f } };
+  const next: Doc = { v: 1, p: { ...j.p }, f: { ...j.f }, al: j.al };
   fn(next);
   syncState.set({ journal: next });
 }
@@ -174,6 +177,7 @@ function seed() {
 /** Diario (fuentes con id local) → documento neutro. */
 function neutral(j: Doc, srcOf: Map<string, string>): Doc {
   const out = empty();
+  if (j.al) out.al = j.al;
   const put = <T extends { at: number }>(m: Record<string, T>, k: string, v: T) => {
     if (!m[k] || v.at > m[k].at) m[k] = v;
   };
@@ -200,7 +204,7 @@ function prune(d: Doc, maxProgress = 300): Doc {
   const cut = now() - KEEP_GONE;
   const keep = (r: { at: number; gone?: true }) => !(r.gone && r.at < cut);
   const p = Object.entries(d.p).filter(([, r]) => keep(r)).sort((a, b) => b[1].at - a[1].at).slice(0, maxProgress);
-  return { v: 1, p: Object.fromEntries(p), f: Object.fromEntries(Object.entries(d.f).filter(([, r]) => keep(r))) };
+  return clean<Doc>({ v: 1, p: Object.fromEntries(p), f: Object.fromEntries(Object.entries(d.f).filter(([, r]) => keep(r))), al: d.al });
 }
 
 function merge(mine: Doc, theirs: Doc): Doc {
@@ -209,7 +213,7 @@ function merge(mine: Doc, theirs: Doc): Doc {
     for (const [k, v] of Object.entries(a)) if (!out[k] || v.at >= out[k].at) out[k] = v;
     return out;
   };
-  return prune({ v: 1, p: pick(mine.p, theirs.p), f: pick(mine.f, theirs.f) });
+  return prune({ v: 1, p: pick(mine.p, theirs.p), f: pick(mine.f, theirs.f), al: newer(mine.al, theirs.al) });
 }
 
 /** JSON con las claves ordenadas, para saber si hay que subir algo. */
@@ -230,7 +234,8 @@ function parseDoc(data?: string): Doc {
   if (d.v !== 1) throw new Error("Jellyfin tiene datos de otra versión de Just-Play: actualice la app en los dos equipos.");
   const ok = (r: unknown): r is { at: number } => !!r && typeof r === "object" && typeof (r as { at?: unknown }).at === "number";
   const only = <T>(m: unknown) => Object.fromEntries(Object.entries((m ?? {}) as Record<string, unknown>).filter(([, r]) => ok(r))) as Record<string, T>;
-  return { v: 1, p: only<PRec>(d.p), f: only<FRec>(d.f) };
+  const al = d.al && typeof d.al.t === "string" && typeof d.al.at === "number" ? { t: d.al.t, at: d.al.at } : undefined;
+  return clean<Doc>({ v: 1, p: only<PRec>(d.p), f: only<FRec>(d.f), al });
 }
 
 // ---------- Aplicar lo que viene del otro equipo ----------
@@ -397,6 +402,12 @@ export async function syncNow(manual = false) {
     const merged = merge(neutral(syncState.get().journal, srcOf), theirs);
     if (canon(merged) !== canon(theirs)) await jfSyncSave(home.jf, JSON.stringify(merged));
     await apply(merged, local);
+    // Sesión de AniList: si la del otro equipo es más nueva, se usa aquí.
+    const mine = syncState.get().journal.al;
+    if (merged.al && (!mine || merged.al.at > mine.at)) {
+      setJournal((j) => { j.al = merged.al; });
+      if (settings.get().anilistToken !== merged.al.t) { applyingToken = true; settings.set({ anilistToken: merged.al.t }); applyingToken = false; }
+    }
     syncState.set({ last: Date.now(), error: "" });
   } catch (e) {
     jfForget(home.jf);
@@ -426,6 +437,7 @@ function schedule(ms: number, long = false) {
 
 let lastLib = library.get();
 let started = false;
+let applyingToken = false;
 
 /** Arranca la sincronización (una vez, al abrir la app). */
 export function startSync() {
@@ -462,6 +474,17 @@ export function startSync() {
     });
     if (favs) schedule(3000);
     else if (progress) schedule(60000, true);
+  });
+  // Iniciar o cerrar sesión en AniList aquí se lleva al otro equipo.
+  let lastToken = settings.get().anilistToken;
+  if (lastToken && !syncState.get().journal.al) setJournal((j) => { j.al = { t: lastToken, at: 1 }; });
+  settings.subscribe(() => {
+    const tok = settings.get().anilistToken;
+    if (tok === lastToken) return;
+    lastToken = tok;
+    if (applyingToken) return;
+    setJournal((j) => { j.al = { t: tok, at: now() }; });
+    schedule(2000);
   });
   // Al cerrar el reproductor, en seguida.
   let playing = !!ui.get().player;

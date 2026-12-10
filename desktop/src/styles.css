@@ -321,3 +321,4 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 .hero .content .copy-btn { width: auto; padding: 0 14px; height: 40px; border-radius: 99px; background: rgba(255,255,255,.12); }
 .home-group { margin: 34px 0 -6px; }
 .group-title { font-size: 26px; letter-spacing: -0.02em; margin: 0; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }
+.settings-pane { max-width: 760px; margin-top: 18px; display: grid; gap: 16px; }

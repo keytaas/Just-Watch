@@ -33,6 +33,8 @@ final class AniList {
     }
 
     private var token: String? { Keychain.get(Self.tokenKey) }
+    /// Para la sincronización con el PC.
+    var syncToken: String? { token }
 
     private init() {
         loggedIn = token?.isEmpty == false
@@ -44,6 +46,7 @@ final class AniList {
     func save(token: String) async {
         Keychain.set(token, for: Self.tokenKey)
         loggedIn = true
+        SyncCenter.shared.noteAniListToken(token)
         await loadViewer()
     }
 
@@ -51,6 +54,18 @@ final class AniList {
         Keychain.delete(Self.tokenKey)
         loggedIn = false
         viewer = nil
+        SyncCenter.shared.noteAniListToken("")
+    }
+
+    /// Sesión que llega del PC por la sincronización de Jellyfin (no se vuelve a anunciar).
+    func adoptSynced(token: String) async {
+        guard token != (self.token ?? "") else { return }
+        if token.isEmpty {
+            Keychain.delete(Self.tokenKey); loggedIn = false; viewer = nil
+        } else {
+            Keychain.set(token, for: Self.tokenKey); loggedIn = true
+            await loadViewer()
+        }
     }
 
     private func loadViewer() async {
