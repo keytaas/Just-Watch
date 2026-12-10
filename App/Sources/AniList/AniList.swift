@@ -8,7 +8,7 @@ import WebKit
 final class AniList {
     static let shared = AniList()
     enum MediaType: String { case anime = "ANIME", manga = "MANGA" }
-    struct Link: Codable, Hashable { let id: Int; let title: String; let total: Int? }
+    struct Link: Codable, Hashable { let id: Int; let title: String; let total: Int?; var romaji: String? = nil; var english: String? = nil }
     struct Viewer: Hashable { let name: String; let avatar: URL? }
 
     private static let tokenKey = "anilist.token"
@@ -91,46 +91,83 @@ final class AniList {
         return 0
     }
 
-    /// Título limpio para buscar en AniList: sin idioma del doblaje ni etiquetas, y la temporada como «Season N».
+    /// Formato que indica el título (película, especial, OVA…).
+    static func format(in t: String) -> String? {
+        func has(_ p: String) -> Bool { t.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+        if has(#"pel[ií]cula|\bmovie\b|\bfilm\b|gekijouban"#) { return "MOVIE" }
+        if has(#"\bspecials?\b|\bespecial(es)?\b"#) { return "SPECIAL" }
+        if has(#"\bova\b"#) { return "OVA" }
+        if has(#"\bona\b"#) { return "ONA" }
+        return nil
+    }
+
+    /// Título limpio para buscar en AniList: sin idioma del doblaje, etiquetas ni formato, y la temporada como «Season N».
     static func searchTitle(_ t: String) -> String {
         var s = t
-        for p in [#"\[[^\]]*\]|\([^)]*\)"#,
+        for p in [#"\[[^\]]*\]|\([^)]*\)|~[^~]*~"#,
                   #"(?i)\b(audio\s+)?(latino|castellano|español|espanol|japon[eé]s)\b"#,
                   #"(?i)\b(sub(titulado)?|dub(lado)?|sin censura|uncensored|hd|fhd|1080p|720p)\b"#,
+                  #"(?i)\b(la\s+)?pel[ií]cula\b|\bthe\s+movie\b|\bmovie\b|\bspecials?\b|\bespecial(es)?\b|\bova\b|\bona\b"#,
                   #"(?i)(?:\bs|temporada|season)\s*\d+\b|\b\d+(?:st|nd|rd|th)\s+season"#,
                   #"(?i)(cap[ií]tulo|episodio|episode|ep)\s*\d+"#] {
             s = s.replacingOccurrences(of: p, with: " ", options: .regularExpression)
         }
-        s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[;:,.\-–—\s]+$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
         let n = season(in: t)
         if n > 1 { s += " Season \(n)" }
         return s.isEmpty ? t : s
     }
 
-    /// Clave para recordar el enlace (cada temporada por separado).
+    /// Clave para recordar el enlace (cada temporada y formato por separado).
     static func normalize(_ t: String) -> String {
-        searchTitle(t).lowercased()
+        (format(in: t).map { $0.lowercased() + ":" } ?? "") + searchTitle(t).lowercased()
             .replacingOccurrences(of: #"[^a-z0-9áéíóúñ]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }
 
+    /// Variantes del título: limpio, sin subtítulo («Takagi-san: Experta…» → «Takagi-san») y el original.
+    static func candidates(_ title: String) -> [String] {
+        let clean = searchTitle(title)
+        let head = clean.components(separatedBy: CharacterSet(charactersIn: ":;|")).first?.trimmingCharacters(in: .whitespaces) ?? clean
+        var out: [String] = []
+        for c in [clean, head.count >= 3 ? head : "", title] where !c.isEmpty && !out.contains(c) { out.append(c) }
+        return out
+    }
+
     /// Busca (una vez) a qué obra de AniList corresponde un título local.
     func link(for title: String, type: MediaType) async throws -> Link? {
-        let key = "v2:\(type.rawValue):\(Self.normalize(title))"
+        let key = "v3:\(type.rawValue):\(Self.normalize(title))"
         if let l = links[key] { return l }
-        let q = "query($q:String,$t:MediaType){ Page(perPage:1){ media(search:$q,type:$t){ id episodes chapters title { romaji english } } } }"
-        var d = try await gql(q, ["q": Self.searchTitle(title), "t": type.rawValue])
-        var found = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first
-        if found == nil, Self.searchTitle(title) != title {
-            d = try await gql(q, ["q": title, "t": type.rawValue])
-            found = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]])?.first
+        let q = "query($q:String,$t:MediaType){ Page(perPage:8){ media(search:$q,type:$t){ id episodes chapters format title { romaji english } } } }"
+        let fmt = type == .anime ? Self.format(in: title) : nil
+        var found: [String: Any]?
+        for c in Self.candidates(title) {
+            let d = try await gql(q, ["q": c, "t": type.rawValue])
+            let list = ((d["Page"] as? [String: Any])?["media"] as? [[String: Any]]) ?? []
+            guard !list.isEmpty else { continue }
+            found = (fmt.flatMap { f in list.first { ($0["format"] as? String) == f } })
+                ?? (fmt == nil ? list.first { ($0["format"] as? String) == "TV" } : nil)
+                ?? list.first
+            break
         }
         guard let m = found, let id = m["id"] as? Int else { return nil }
         let t = (m["title"] as? [String: Any])
         let l = Link(id: id, title: (t?["english"] as? String) ?? (t?["romaji"] as? String) ?? title,
-                     total: (m["episodes"] as? Int) ?? (m["chapters"] as? Int))
+                     total: (m["episodes"] as? Int) ?? (m["chapters"] as? Int),
+                     romaji: t?["romaji"] as? String, english: t?["english"] as? String)
         links[key] = l
         return l
+    }
+
+    /// Nombres estándar (romaji e inglés) de una obra, o nil si AniList no la tiene.
+    func standardNames(for title: String, type: MediaType) async -> (romaji: String, english: String?)? {
+        guard let l = try? await link(for: title, type: type) else { return nil }
+        if let r = l.romaji { return (r, l.english) }
+        guard let d = try? await gql("query($m:Int){ Media(id:$m){ title { romaji english } } }", ["m": l.id]),
+              let t = (d["Media"] as? [String: Any])?["title"] as? [String: Any], let r = t["romaji"] as? String else { return nil }
+        return (r, t["english"] as? String)
     }
 
     /// Id de MyAnimeList de un anime (lo pide AniSkip). Funciona sin sesión de AniList.

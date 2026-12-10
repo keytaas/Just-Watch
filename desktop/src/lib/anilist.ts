@@ -53,7 +53,7 @@ export async function saveProgress(mediaId: number, progress: number, total?: nu
 }
 
 /** Qué serie de AniList corresponde a cada título local (lo elige el usuario una vez). */
-export const anilistLinks = createStore<Record<string, { id: number; title: string; episodes?: number }>>("jw.anilist.links2", {});
+export const anilistLinks = createStore<Record<string, { id: number; title: string; episodes?: number; romaji?: string; english?: string }>>("jw.anilist.links3", {});
 
 /** Temporada escrita en el título («S3», «Temporada 2», «2nd Season»…), o 0. */
 const seasonIn = (t: string) => {
@@ -61,37 +61,75 @@ const seasonIn = (t: string) => {
   return m ? Number(m[1]) : 0;
 };
 
-/** Título limpio para buscar en AniList: sin idioma del doblaje ni etiquetas, y la temporada como «Season N». */
+/** Formato que indica el título (película, especial, OVA…), para elegir bien entre los resultados. */
+export function formatIn(t: string): string | null {
+  if (/pel[ií]cula|\bmovie\b|\bfilm\b|gekijouban|劇場版/i.test(t)) return "MOVIE";
+  if (/\bspecials?\b|\bespecial(es)?\b/i.test(t)) return "SPECIAL";
+  if (/\bova\b/i.test(t)) return "OVA";
+  if (/\bona\b/i.test(t)) return "ONA";
+  return null;
+}
+
+/** Título limpio para buscar en AniList: sin idioma del doblaje, etiquetas ni formato, y la temporada como «Season N». */
 export function searchTitle(t: string) {
   const season = seasonIn(t);
   let s = t
-    .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
+    .replace(/\[[^\]]*\]|\([^)]*\)|~[^~]*~/g, " ")
     .replace(/\b(audio\s+)?(latino|castellano|español|espanol|japon[eé]s)\b/gi, " ")
     .replace(/\b(sub(titulado)?|dub(lado)?|sin censura|uncensored|hd|fhd|1080p|720p)\b/gi, " ")
+    .replace(/\b(la\s+)?pel[ií]cula\b|\bthe\s+movie\b|\bmovie\b|\bspecials?\b|\bespecial(es)?\b|\bova\b|\bona\b/gi, " ")
     .replace(/(?:\bs|temporada|season)\s*\d+\b|\b\d+(?:st|nd|rd|th)\s+season/gi, " ")
     .replace(/(cap[ií]tulo|episodio|episode|ep)\s*\d+/gi, " ")
+    .replace(/[;:,.\-–—\s]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
   if (season > 1) s += ` Season ${season}`;
   return s || t;
 }
 
-/** Clave para recordar el enlace con AniList (cada temporada por separado). */
+/** Clave para recordar el enlace con AniList (cada temporada y cada formato por separado). */
 export const normalizeTitle = (t: string) =>
-  searchTitle(t).toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, " ").trim();
+  (formatIn(t) ? formatIn(t)!.toLowerCase() + ":" : "") + searchTitle(t).toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, " ").trim();
+
+/** Variantes del título, de la más fiel a la más corta: limpio, sin el subtítulo («Takagi-san: Experta…» → «Takagi-san»), original. */
+function candidates(title: string) {
+  const clean = searchTitle(title);
+  const head = clean.split(/\s*[:;|]\s*|\s+-\s+/)[0].trim();
+  return [...new Set([clean, head.length >= 3 ? head : "", title].filter(Boolean))];
+}
 
 async function linkFor(title: string, type: MediaKind) {
   const key = (type === "MANGA" ? "manga:" : "") + normalizeTitle(title);
   let link = anilistLinks.get()[key];
   if (!link) {
-    let found = await searchAnime(searchTitle(title), type);
-    if (!found.length && searchTitle(title) !== title) found = await searchAnime(title, type);
-    if (!found.length) return null;
-    const m = found[0];
-    link = { id: m.id, title: m.title.english || m.title.romaji, episodes: m.episodes ?? m.chapters };
+    const fmt = type === "ANIME" ? formatIn(title) : null;
+    let m: (AniMedia & { chapters?: number }) | undefined;
+    for (const q of candidates(title)) {
+      const found = await searchAnime(q, type);
+      if (!found.length) continue;
+      // Si el título dice «película» o «especial», se prefiere ese formato; si no, una serie de TV antes que un especial.
+      m = (fmt && found.find((x) => x.format === fmt)) || (!fmt && found.find((x) => x.format === "TV")) || found[0];
+      break;
+    }
+    if (!m) return null;
+    link = { id: m.id, title: m.title.english || m.title.romaji, episodes: m.episodes ?? m.chapters, romaji: m.title.romaji, english: m.title.english };
     anilistLinks.set({ [key]: link });
   }
   return link;
+}
+
+/** Nombres estándar de una obra según AniList (romaji e inglés), o null si no se encuentra. */
+export async function standardNames(title: string, type: MediaKind = "ANIME") {
+  try {
+    const l = await linkFor(title, type);
+    if (!l) return null;
+    if (!l.romaji) {
+      const d = await gql<{ Media: { title: { romaji: string; english?: string } } }>("query($m:Int){ Media(id:$m){ title { romaji english } } }", { m: l.id });
+      l.romaji = d.Media.title.romaji; l.english = d.Media.title.english;
+      anilistLinks.set({ [(type === "MANGA" ? "manga:" : "") + normalizeTitle(title)]: l });
+    }
+    return { romaji: l.romaji, english: l.english || undefined };
+  } catch { return null; }
 }
 
 const malIds = createStore<Record<string, number>>("jw.anilist.mal", {});
@@ -120,7 +158,7 @@ export async function scrobble(series: string, episode: number, type: MediaKind 
   scrobbled.add(once);
   try {
     const link = await linkFor(series, type);
-    if (!link) throw new Error(`no encontré «${searchTitle(series)}»`);
+    if (!link) throw new Error(`no encontré «${candidates(series).join("» ni «")}»`);
     const cur = await gql<{ Media: { mediaListEntry?: { progress: number; status: string } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { progress status } } }`, { m: link.id });
     if ((cur.Media.mediaListEntry?.progress ?? 0) >= episode) return null;
     await saveProgress(link.id, episode, link.episodes, cur.Media.mediaListEntry?.status === "COMPLETED");

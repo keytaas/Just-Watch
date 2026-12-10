@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Play } from "lucide-react";
+import { Check, Copy, Play } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 export function Poster({ src, title, shape = "tall", progress, badge }: { src?: string; title: string; shape?: "tall" | "wide" | "square"; progress?: number; badge?: string }) {
@@ -96,5 +96,25 @@ export function Spinner({ label }: { label?: string }) {
       <div className="spinner" />
       {label}
     </div>
+  );
+}
+
+/** Copia texto al portapapeles (con respaldo para WebView sin permiso de clipboard). */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = document.createElement("textarea");
+    t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+  }
+}
+
+export function CopyButton({ text, size = 15, label }: { text: string; size?: number; label?: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button className="icon-btn copy-btn" title="Copiar nombre" onClick={(e) => { e.stopPropagation(); copyText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1200); }); }}>
+      {ok ? <Check size={size} /> : <Copy size={size} />}{label && <span style={{ marginLeft: 6 }}>{ok ? "Copiado" : label}</span>}
+    </button>
   );
 }
