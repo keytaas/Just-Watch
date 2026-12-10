@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, CheckSquare, Download, Eye, EyeOff, ListChecks, Play, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -324,12 +325,15 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
       const nm = `${title} - ${ch.name}`;
       let url = v.url;
       // HLS (.m3u8): la app baja los trozos y los une; va directo, con el Referer de la fuente.
-      const hls = /\.m3u8|\/m3u8\//i.test(url);
-      if (!hls && v.headers && Object.keys(v.headers).length) url = await proxied(url, v.headers);
+      // La app reconoce el HLS por su contenido (aunque la URL no diga .m3u8), así que solo pasa por el
+      // proxy local un MP4 que necesite cabeceras raras (cookies, Origin); el Referer lo manda la descarga.
+      const hls = /\.m3u8|\/m3u8\/|mpegurl|hls/i.test(url + " " + (v.quality || ""));
+      const extra = Object.keys(v.headers ?? {}).filter((k) => !/^(referer|user-agent)$/i.test(k));
+      if (!hls && extra.length) url = await proxied(url, v.headers!);
       const img = imageUrl || d?.imageUrl;
       const jav = !!e && categoryOf(e) === "jav";
       await startJustSet({
-        url, poster: img, episode: ch.name, headers: hls ? v.headers : undefined,
+        url, poster: img, episode: ch.name, headers: hls || !extra.length ? v.headers : undefined,
         kind: jav ? { jav: title } : { anime: { series: title, adult: !!e && (categoryOf(e) === "hentai" || !!e.isNsfw) } },
         meta: { name: title, imageUrl: img && !img.includes("127.0.0.1") ? img : d?.imageUrl, description: d?.description, genre: d?.genre ?? [], imageReferer: e?.baseUrl },
       });
@@ -429,7 +433,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
           </div>
         </div>
       </div>
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {videos && (
           <motion.div className="overlay" style={{ alignItems: "center" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setVideos(null)}>
             <motion.div className="panel" style={{ width: 460, background: "var(--bg2)" }} initial={{ scale: 0.94 }} animate={{ scale: 1 }} onClick={(x) => x.stopPropagation()}>
@@ -447,7 +451,7 @@ export function ExtDetail({ extId, link, name, imageUrl }: { extId: string; link
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </Sheet>
   );
 }
