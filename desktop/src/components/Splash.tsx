@@ -15,7 +15,7 @@ function bootProgress(): number {
 /**
  * Intro corta: index.html enseña a Lyra y «Now loading…» mientras carga; al montar React seguimos
  * desde la misma imagen con destellos, ondas «Pulso», el sonidito cósmico y la barra hasta el 100 %
- * (~1,2 s). Un clic la salta.
+ * (~1,2 s); luego se desliza hacia arriba y descubre la app. Un clic la salta.
  */
 export function Splash() {
   const [show, setShow] = useState(true);
@@ -40,7 +40,7 @@ export function Splash() {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div className="splash" onClick={() => setShow(false)} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+        <motion.div className="splash" onClick={() => setShow(false)} exit={{ y: "-100%" }} transition={{ duration: 0.55, ease: [0.7, 0, 0.2, 1] }}>
           <motion.div className="lyra-bg" initial={{ scale: 1 }} animate={{ scale: 1.04 }} transition={{ duration: 1.4, ease: "easeOut" }} />
           {stars.map((st, i) => (
             <motion.span

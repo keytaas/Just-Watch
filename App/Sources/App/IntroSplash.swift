@@ -3,7 +3,7 @@ import AVFoundation
 
 /// Intro corta: mientras carga, iOS enseña la pantalla de Lyra (LaunchScreen.storyboard); al abrir,
 /// esta vista sigue desde la misma imagen con destellos, ondas «Pulso», el sonidito cósmico y
-/// «Now loading…» con su barra abajo (~1,2 s). Un toque la salta.
+/// «Now loading…» con su barra abajo (~1,2 s), y se desliza hacia arriba. Un toque la salta.
 /// El sonido respeta el interruptor de silencio y no corta la música de otras apps.
 struct IntroSplash: View {
     var onFinish: () -> Void
@@ -70,7 +70,9 @@ struct IntroSplash: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
-        .opacity(leaving ? 0 : 1)
+        .shadow(color: .black.opacity(0.6), radius: 20, y: 10)
+        // Al terminar, la pantalla de carga se desliza hacia arriba y descubre la app.
+        .offset(y: leaving ? -(UIScreen.main.bounds.height + 60) : 0)
         .allowsHitTesting(!leaving)
         .contentShape(Rectangle())
         .onTapGesture { finish() }
@@ -93,9 +95,9 @@ struct IntroSplash: View {
 
     private func finish() {
         guard !leaving else { return }
-        withAnimation(.easeIn(duration: 0.3)) { leaving = true }
+        withAnimation(.timingCurve(0.7, 0, 0.2, 1, duration: 0.55)) { leaving = true }
         Task {
-            try? await Task.sleep(for: .seconds(0.5))
+            try? await Task.sleep(for: .seconds(0.6))
             // Vuelve al modo normal de reproducción para vídeo y música (tras acabar el sonidito).
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             onFinish()
