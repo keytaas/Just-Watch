@@ -96,6 +96,9 @@ final class AniList {
 
     // MARK: GraphQL
 
+    /// Consulta para otras pantallas (calendario, avisos).
+    func query(_ query: String, _ vars: [String: Any] = [:]) async throws -> [String: Any] { try await gql(query, vars) }
+
     private func gql(_ query: String, _ vars: [String: Any] = [:]) async throws -> [String: Any] {
         var req = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
         req.httpMethod = "POST"

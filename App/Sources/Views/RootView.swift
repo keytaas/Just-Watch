@@ -17,13 +17,17 @@ struct RootView: View {
         .task {
             SyncCenter.shared.attach(model)
             await SyncCenter.shared.syncNow()
+            await AiringAlerts.refresh(showAdult: model.showAdult)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 model.adultUnlocked = false
                 SyncCenter.shared.flush()
             }
-            if phase == .active { SyncCenter.shared.wake() }
+            if phase == .active {
+                SyncCenter.shared.wake()
+                Task { await AiringAlerts.refresh(showAdult: model.showAdult) }
+            }
         }
     }
 }
