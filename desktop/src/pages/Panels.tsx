@@ -78,7 +78,9 @@ async function searchServers(q: string, sections: SectionId[] | "all"): Promise<
     const ok = new Set(wanted.map((c) => c.id));
     out.push(...all.filter((i) => i.name.toLowerCase().includes(n) && (!i.categoryId || ok.has(i.categoryId))));
   })));
-  return out.slice(0, 200);
+  // La misma obra puede estar en varias bibliotecas o listas: una sola vez.
+  const seen = new Set<string>();
+  return out.filter((i) => { const k = `${i.sourceId}:${i.id}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 200);
 }
 
 /** Qué apartados tienen categorías en sus servidores (para no mostrar chips vacíos). */
@@ -357,7 +359,7 @@ export function GlobalSearchPage() {
       <div className="eyebrow"><Sparkles size={13} /> Todo a la vez</div>
       <h1 className="page-title">Buscar en todo</h1>
       <SearchBox value={q} onChange={setQ} placeholder="Películas, series, anime, manga, música…" autoFocus />
-      {deb.length >= 2 ? <SearchResults q={deb} sections="all" extCats={["anime", "hentai", "jav", "manga"]} music /> : (
+      {deb.length >= 2 ? <SearchResults q={deb} sections="all" extCats={["anime", "hentai", "jav", "manga"]} /> : (
         <Empty icon="(｀・ω・´)" title="¿Qué busca, señor?"><span>Escriba al menos 2 letras. Atajo: Ctrl + K.</span></Empty>
       )}
     </PageWrap>
