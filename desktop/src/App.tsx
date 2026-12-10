@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, Clapperboard, Download, Flame, Home, Music2, Puzzle, Radio, Settings, Sparkles, Star, Tv, Film, Heart, Grid2x2, Library, Search } from "lucide-react";
+import { BookOpen, ChevronRight, Clapperboard, Download, Flame, Home, Menu, Music2, Puzzle, Radio, Settings, Sparkles, Star, Tv, Film, Heart, Grid2x2, Library, Search } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { ExtDetail, ItemDetail, Reader } from "./components/Detail";
 import { Player } from "./components/Player";
@@ -71,6 +71,59 @@ function Sidebar() {
   );
 }
 
+/** Pestañas de abajo en el móvil (Android): sin barra lateral, botones del tamaño del dedo. */
+const TABS: { page: Page; icon: ReactNode; label: string; match: Page["id"][] }[] = [
+  { page: { id: "home" }, icon: <Home size={22} />, label: "Inicio", match: ["home", "section"] },
+  { page: { id: "explore" }, icon: <Grid2x2 size={22} />, label: "Explorar", match: ["explore", "panel", "ext"] },
+  { page: { id: "music" }, icon: <Music2 size={22} />, label: "Música", match: ["music"] },
+  { page: { id: "search" }, icon: <Search size={22} />, label: "Buscar", match: ["search"] },
+  { page: { id: "lists" }, icon: <Library size={22} />, label: "Biblioteca", match: ["lists", "list"] },
+  { page: { id: "more" }, icon: <Menu size={22} />, label: "Más", match: ["more", "extensions", "anilist", "downloads", "settings"] },
+];
+
+function BottomTabs() {
+  const current = ui.use().page;
+  const dl = downloads.use().items.filter((d) => !["done", "error", "cancelled"].includes(d.stage)).length;
+  return (
+    <nav className="bottom-tabs">
+      {TABS.map((t) => {
+        const on = t.match.includes(current.id);
+        return (
+          <button key={t.label} className={on ? "on" : ""} onClick={() => go(t.page)}>
+            {on && <motion.div layoutId="tab-pill" className="tab-pill" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
+            {t.icon}
+            <span>{t.label}</span>
+            {t.page.id === "more" && dl > 0 && <i className="tab-badge">{dl}</i>}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function MorePage() {
+  const items: { page: Page; icon: ReactNode; label: string }[] = [
+    { page: { id: "extensions" }, icon: <Puzzle size={20} />, label: "Extensiones" },
+    { page: { id: "anilist" }, icon: <Star size={20} />, label: "AniList" },
+    { page: { id: "downloads" }, icon: <Download size={20} />, label: "Descargas" },
+    { page: { id: "settings" }, icon: <Settings size={20} />, label: "Ajustes" },
+  ];
+  return (
+    <div className="page">
+      <h1 className="page-title">Más</h1>
+      <div className="more-list">
+        {items.map((it) => (
+          <button key={it.label} className="more-item" onClick={() => go(it.page)}>
+            <span className="more-icon">{it.icon}</span>
+            <b>{it.label}</b>
+            <ChevronRight size={18} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CurrentPage({ page }: { page: Page }) {
   switch (page.id) {
     case "home": return <HomePage />;
@@ -86,6 +139,7 @@ function CurrentPage({ page }: { page: Page }) {
     case "explore": return <ExplorePage />;
     case "list": return <ListPage listId={page.listId} />;
     case "settings": return <SettingsPage />;
+    case "more": return <MorePage />;
   }
 }
 
@@ -113,6 +167,7 @@ export function App() {
         {overlay?.kind === "reader" && <Reader key="reader" {...overlay} />}
       </AnimatePresence>
       <MusicBar />
+      <BottomTabs />
       <AnimatePresence>{player && <Player key={player.key} req={player} />}</AnimatePresence>
       <div className="toasts">
         <AnimatePresence>

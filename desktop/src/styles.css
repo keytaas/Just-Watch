@@ -322,3 +322,52 @@ textarea.input { height: 90px; padding: 10px 12px; resize: vertical; }
 .home-group { margin: 34px 0 -6px; }
 .group-title { font-size: 26px; letter-spacing: -0.02em; margin: 0; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }
 .settings-pane { max-width: 760px; margin-top: 18px; display: grid; gap: 16px; }
+
+/* ---------------------------------------------------------------- móvil (APK de Android) */
+.bottom-tabs { display: none; }
+.more-list { display: grid; gap: 10px; max-width: 560px; }
+.more-item { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 16px; cursor: pointer; text-align: left; }
+.more-item b { flex: 1; }
+.more-icon { width: 38px; height: 38px; border-radius: 11px; background: var(--grad); display: grid; place-items: center; color: white; }
+@media (max-width: 760px) {
+  html, body { overscroll-behavior: none; }
+  .app { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .main { padding-bottom: calc(68px + env(safe-area-inset-bottom)); padding-top: env(safe-area-inset-top); }
+  .page { padding: 16px 14px 90px; }
+  .page-title { font-size: 26px; }
+  .bottom-tabs { display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: rgba(12, 11, 20, 0.92); backdrop-filter: blur(22px) saturate(1.4); border-top: 1px solid var(--border); }
+  .bottom-tabs button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; min-height: 52px; border: 0; background: none; color: var(--muted); font-size: 10.5px; font-weight: 600; }
+  .bottom-tabs button.on { color: var(--text); }
+  .bottom-tabs .tab-pill { position: absolute; inset: 2px 6px; border-radius: 14px; background: var(--surface2); z-index: -1; }
+  .bottom-tabs .tab-badge { position: absolute; top: 2px; right: 18%; font-style: normal; font-size: 10px; background: var(--grad); color: white; border-radius: 99px; padding: 0 6px; }
+  /* Reproductor de música compacto, encima de las pestañas. */
+  .music-bar { left: 8px; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; padding: 8px 10px; border-radius: 16px; }
+  .music-bar > img { width: 44px; height: 44px; }
+  .music-bar .mb-center { flex-direction: row; }
+  .music-bar .mb-seek, .music-bar .mb-right, .music-bar .mb-actions { display: none; }
+  .main.has-music { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+  .music-bar .mb-queue { width: calc(100vw - 16px); right: -2px; }
+  /* Portadas y filas más pequeñas. */
+  .card { width: 118px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 10px; }
+  .hscroll { gap: 10px; }
+  .hero { height: 300px; border-radius: 18px; }
+  .hero .content { left: 18px; right: 18px; bottom: 26px; }
+  .hero h1 { font-size: 26px; }
+  .hero p { -webkit-line-clamp: 2; font-size: 13px; }
+  .shelf-arrow { display: none !important; }
+  /* Fichas a pantalla completa. */
+  .overlay { padding: 0; }
+  .sheet { border-radius: 0; min-height: 100%; border: 0; }
+  .sheet-hero { height: 230px; }
+  .sheet-close { top: calc(12px + env(safe-area-inset-top)); }
+  .sheet-body { grid-template-columns: 1fr; padding: 0 16px 100px; margin-top: -70px; gap: 14px; }
+  .sheet-body > :first-child { width: 120px; }
+  .sheet-body h1 { margin: 6px 0 8px; font-size: 24px; }
+  .episode { padding: 12px; }
+  .tabs { display: flex; overflow-x: auto; max-width: 100%; }
+  .toasts { left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .player-top { padding-top: calc(14px + env(safe-area-inset-top)); }
+}

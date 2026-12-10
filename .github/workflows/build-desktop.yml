@@ -87,3 +87,88 @@ jobs:
             desktop/src-tauri/target/**/release/bundle/deb/*.deb
             desktop/src-tauri/target/**/release/bundle/rpm/*.rpm
           if-no-files-found: warn
+
+  android:
+    name: APK de Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      NDK_VERSION: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: NDK
+        run: |
+          sdkmanager --install "ndk;${NDK_VERSION}" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - run: npm ci
+
+      - name: Proyecto Android
+        run: |
+          npx tauri android init --ci
+          npx tauri icon src-tauri/icons/icon.png
+          # El reproductor y las portadas pasan por el proxy local http://127.0.0.1: hay que permitir http.
+          grep -rl usesCleartextTraffic src-tauri/gen/android | xargs -r sed -i -E 's/(usesCleartextTraffic[^=]*= *)"false"/\1"true"/; s/usesCleartextTraffic="false"/usesCleartextTraffic="true"/'
+          grep -rn usesCleartextTraffic src-tauri/gen/android || true
+
+      - name: Compilar APK
+        run: npx tauri android build --apk --target aarch64 --target armv7 --ci
+
+      - name: Firmar APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          APK=$(find src-tauri/gen/android -name "*-release-unsigned.apk" | head -1)
+          echo "APK sin firmar: $APK"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            PASS="$KEYSTORE_PASS"
+          else
+            # Sin clave guardada: una nueva en cada build (para actualizar hay que desinstalar antes).
+            PASS="justplay"
+            keytool -genkeypair -keystore release.jks -storepass "$PASS" -keypass "$PASS" -alias justplay \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Just-Play" > /dev/null
+          fi
+          "$BT/zipalign" -f 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$PASS" --ks-key-alias justplay --out Just-Play.apk aligned.apk
+          "$BT/apksigner" verify Just-Play.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JustPlay-Android
+          path: desktop/Just-Play.apk
+
+      - name: Añadir a la release
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('desktop-build-{0}', github.run_number) }}
+          files: desktop/Just-Play.apk
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}

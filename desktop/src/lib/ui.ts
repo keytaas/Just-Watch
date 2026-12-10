@@ -14,7 +14,8 @@ export type Page =
   | { id: "explore" }
   | { id: "search"; q?: string }
   | { id: "list"; listId: string }
-  | { id: "settings" };
+  | { id: "settings" }
+  | { id: "more" };
 
 export interface Toast { id: number; text: string; kind?: "ok" | "err" }
 
