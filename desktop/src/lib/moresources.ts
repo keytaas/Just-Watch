@@ -25,7 +25,8 @@ async function jfCall(s: Jelly, path: string, q: Record<string, string> = {}, to
   const url = `${jfBase(s)}/${path}${Object.keys(q).length ? "?" + new URLSearchParams(q) : ""}`;
   const r = await fetch(url, {
     method: body ? "POST" : "GET",
-    headers: { "X-Emby-Authorization": jfAuth(token), ...(token ? { "X-Emby-Token": token } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
+    // Jellyfin nuevo (10.11+) solo lee Authorization (con la sesión dentro); X-Emby-* y `api_key` ya no.
+    headers: { Authorization: jfAuth(token), ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     connectTimeout: 15000,
   });
@@ -55,8 +56,8 @@ export function jfLogin(s: Jelly) {
 
 function jfStream(s: Jelly, token: string, id: string, type: string) {
   const b = jfBase(s);
-  if (type === "Audio") return `${b}/Audio/${id}/universal?api_key=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac`;
-  return `${b}/Videos/${id}/master.m3u8?api_key=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=40000000`;
+  if (type === "Audio") return `${b}/Audio/${id}/universal?ApiKey=${token}&DeviceId=${DEVICE}&Container=mp3,aac,m4a,flac&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac`;
+  return `${b}/Videos/${id}/master.m3u8?ApiKey=${token}&MediaSourceId=${id}&DeviceId=${DEVICE}&PlaySessionId=${crypto.randomUUID()}&VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MaxStreamingBitrate=40000000`;
 }
 
 function jfItem(s: Jelly, token: string, d: Record<string, any>, categoryId?: string): Item {
@@ -159,7 +160,7 @@ export async function jfSyncLoad(s: Jelly): Promise<{ data?: string; date?: numb
   const { token, user } = await jfLogin(s);
   const r = await fetch(`${jfBase(s)}/DisplayPreferences/${SYNC_ID}?${new URLSearchParams({ userId: user, client: SYNC_ID })}`, {
     method: "GET",
-    headers: { "X-Emby-Authorization": jfAuth(token), "X-Emby-Token": token },
+    headers: { Authorization: jfAuth(token) },
     connectTimeout: 15000,
   });
   if (r.status === 401) throw new Error("Jellyfin: usuario, contraseña o clave incorrectos");
