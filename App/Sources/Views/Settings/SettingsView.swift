@@ -38,6 +38,13 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Sonidito al abrir la app", isOn: $splashSound)
+                } footer: {
+                    HStack(spacing: 10) {
+                        ChibiView(mood: .smile, height: 64)
+                        Text("Just-Play, a su servicio ✧")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
                 }
 
                 if !model.errors.isEmpty {

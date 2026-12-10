@@ -263,13 +263,12 @@ struct UserPlaylistScreen: View {
                 .scrollContentBackground(.hidden)
                 .overlay {
                     if entries.isEmpty {
-                        ContentUnavailableView("Lista vacía", systemImage: "list.bullet",
-                                               description: Text("Abra cualquier título y toque el botón de lista para añadirlo."))
+                        EmptyStateView(icon: "list.bullet", title: "Lista vacía", message: "Abra cualquier título y toque el botón de lista para añadirlo.")
                     }
                 }
                 .navigationTitle(list.name)
             } else {
-                ContentUnavailableView("Lista borrada", systemImage: "trash")
+                EmptyStateView(icon: "trash", title: "Lista borrada")
             }
         }
         .background(Theme.background.ignoresSafeArea())

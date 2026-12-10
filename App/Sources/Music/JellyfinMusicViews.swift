@@ -68,8 +68,8 @@ struct JellyfinPlaylistScreen: View {
         .listStyle(.plain)
         .overlay {
             if loading { ProgressView() }
-            else if let error { ContentUnavailableView("No se pudo cargar", systemImage: "wifi.exclamationmark", description: Text(error)) }
-            else if items.isEmpty { ContentUnavailableView("Lista vacía", systemImage: "music.note.list") }
+            else if let error { EmptyStateView(icon: "wifi.exclamationmark", title: "No se pudo cargar", message: error) }
+            else if items.isEmpty { EmptyStateView(icon: "music.note.list", title: "Lista vacía") }
         }
         .navigationTitle(name)
         .refreshable { await load() }

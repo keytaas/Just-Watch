@@ -38,11 +38,8 @@ struct MusicLibraryView: View {
         let items = visible
         List {
             if tracks.isEmpty {
-                ContentUnavailableView {
-                    Label("Aún no hay música", systemImage: "music.note")
-                } description: {
-                    Text("Busque canciones en «Buscar» y pulse «Guardar en biblioteca». También puede importar archivos propios con el botón +.")
-                }
+                EmptyStateView(icon: "music.note", title: "Aún no hay música",
+                               message: "Busque canciones en «Buscar» y pulse «Guardar en biblioteca». También puede importar archivos propios con el botón +.")
                 .listRowSeparator(.hidden)
             } else {
                 HStack {

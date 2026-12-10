@@ -80,11 +80,27 @@ export function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) =
   return <button className={`switch ${on ? "on" : ""}`} onClick={() => onChange(!on)} aria-pressed={on} />;
 }
 
-export function Empty({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) {
+export type ChibiMood = "wink" | "surprised" | "crossed" | "smile";
+
+/** Qué cara de la mascota va con cada mensaje (el mismo criterio que en el iPhone). */
+export function moodFor(title: string): ChibiMood {
+  const t = title.toLowerCase();
+  if (/no se pudo|error|falló/.test(t)) return "crossed";
+  if (/sin resultados|nada por|no existe|borrada|no devolvió|no instalada/.test(t)) return "surprised";
+  if (/conecte|busca|busque|bienvenid|qué busca/.test(t)) return "wink";
+  return "smile";
+}
+
+/** Mascota chibi pequeña para estados vacíos y avisos. */
+export function Chibi({ mood, size = 96 }: { mood: ChibiMood; size?: number }) {
+  return <img className="chibi" src={`/chibi/${mood}.png`} alt="" style={{ height: size }} draggable={false} />;
+}
+
+export function Empty({ icon, title, children, mood }: { icon: string; title: string; children?: ReactNode; mood?: ChibiMood }) {
   return (
     <motion.div className="empty" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
-      <div className="big">{icon}</div>
-      <b style={{ color: "var(--text)", fontSize: 18 }}>{title}</b>
+      <Chibi mood={mood ?? moodFor(title)} />
+      <b style={{ color: "var(--text)", fontSize: 18 }}>{title} <span className="kao">{icon}</span></b>
       {children}
     </motion.div>
   );

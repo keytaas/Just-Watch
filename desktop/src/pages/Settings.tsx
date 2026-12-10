@@ -2,7 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { motion } from "framer-motion";
 import { Clapperboard, Download, FolderOpen, RefreshCw, Server, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { PageWrap, Switch, Tabs } from "../components/common";
+import { Chibi, PageWrap, Switch, Tabs } from "../components/common";
 import { anilistLogin } from "../lib/anilist";
 import { clearCatalogCache, testXtream } from "../lib/catalog";
 import { DAV_PRESETS, davTest, jfTest, stTest } from "../lib/moresources";
@@ -24,6 +24,7 @@ function SplashPanel() {
     <div className="panel">
       <h3><Sparkles size={18} /> Al abrir la app</h3>
       <div className="toggle-row"><div>Sonidito al abrir la app<small>La animación de la mascota sale siempre; esto solo quita el sonido</small></div><Switch on={s.splashSound !== false} onChange={(v) => settings.set({ splashSound: v })} /></div>
+      <div className="settings-foot"><Chibi mood="smile" size={64} />Just-Play, a su servicio ✧</div>
     </div>
   );
 }

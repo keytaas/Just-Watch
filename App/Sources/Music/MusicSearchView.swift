@@ -58,8 +58,7 @@ struct MusicSearchView: View {
         .overlay {
             if isSearching { ProgressView() }
             else if query.isEmpty && recents.isEmpty && results.isEmpty {
-                ContentUnavailableView("Busque cualquier canción", systemImage: "magnifyingglass",
-                                       description: Text("Artistas, canciones o álbumes de YouTube Music."))
+                EmptyStateView(icon: "magnifyingglass", title: "Busque cualquier canción", message: "Artistas, canciones o álbumes de YouTube Music.")
             }
         }
         .searchable(text: $query, prompt: "Canciones, artistas…")

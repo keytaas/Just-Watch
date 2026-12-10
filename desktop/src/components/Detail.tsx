@@ -11,7 +11,7 @@ import { fileNameFor, proxied, startDownload, startCbz, startJustSet, type JustS
 import { library, settings } from "../lib/store";
 import { errText, play, toast, ui } from "../lib/ui";
 import { categoryOf, ext, extStore, isAnime, pageRef, type MChapter, type MDetail, type MVideo, type PageRef } from "../mangayomi/runtime";
-import { CopyButton, Poster, Spinner, Tabs } from "./common";
+import { Chibi, CopyButton, Poster, Spinner, Tabs } from "./common";
 import { AddToList, FavButton } from "./Lists";
 import { extRef, itemRef } from "../lib/lists";
 import { nextChapter, setNext } from "../lib/nextup";
@@ -534,7 +534,7 @@ export function Reader({ extId, url, title, series, chapter }: { extId: string; 
         <button className="icon-btn" onClick={() => ui.set({ overlay: null })}><X size={18} /></button>
         <div className="t"><b>{title}</b>{pages && <small>{pages.length} páginas</small>}</div>
       </div>
-      {err && <div className="empty err">{err}</div>}
+      {err && <div className="empty err"><Chibi mood="crossed" size={84} />{err}</div>}
       {!pages && !err && <Spinner label="Cargando páginas…" />}
       <div className="reader">
         {pages?.map((p, i) => <ReaderPage key={i} extId={extId} page={p} />)}

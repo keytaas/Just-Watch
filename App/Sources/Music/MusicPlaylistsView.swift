@@ -78,8 +78,7 @@ struct PlaylistDetailView: View {
         )
         .overlay {
             if tracks.isEmpty {
-                ContentUnavailableView("Lista vacía", systemImage: "music.note.list",
-                                       description: Text("Mantenga pulsada una canción y elija «Añadir a lista»."))
+                EmptyStateView(icon: "music.note.list", title: "Lista vacía", message: "Mantenga pulsada una canción y elija «Añadir a lista».")
             }
         }
     }
