@@ -9,7 +9,7 @@ import { errText, ui } from "./ui";
  * Sincronización con el iPhone a través de Jellyfin (el mismo usuario en los dos equipos).
  * Se sincroniza «Continuar viendo» y «Mi lista» de Jellyfin, Xtream y las fuentes integradas.
  *
- * En Jellyfin hay un solo documento, en las preferencias de pantalla propias de JustWatch
+ * En Jellyfin hay un solo documento, en las preferencias de pantalla propias de la app
  * ("justwatch-sync"), con este formato (el mismo que App/Sources/Sync/SyncCenter.swift):
  *   { v: 1, p: { <clave>: PRec }, f: { <clave>: FRec } }
  * Claves neutras, iguales en los dos equipos:
@@ -227,7 +227,7 @@ function parseDoc(data?: string): Doc {
     throw new Error("El documento de sincronización de Jellyfin está dañado.");
   }
   if (!d || typeof d !== "object") throw new Error("El documento de sincronización de Jellyfin está dañado.");
-  if (d.v !== 1) throw new Error("Jellyfin tiene datos de otra versión de JustWatch: actualice la app en los dos equipos.");
+  if (d.v !== 1) throw new Error("Jellyfin tiene datos de otra versión de Just-Play: actualice la app en los dos equipos.");
   const ok = (r: unknown): r is { at: number } => !!r && typeof r === "object" && typeof (r as { at?: unknown }).at === "number";
   const only = <T>(m: unknown) => Object.fromEntries(Object.entries((m ?? {}) as Record<string, unknown>).filter(([, r]) => ok(r))) as Record<string, T>;
   return { v: 1, p: only<PRec>(d.p), f: only<FRec>(d.f) };

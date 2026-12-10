@@ -250,7 +250,7 @@ export function HomePage() {
   return (
     <PageWrap>
       {s.sources.length === 0 && lib.history.length === 0 && Object.keys(installed).length === 0 ? (
-        <Empty icon="(｡•̀ᴗ-)✧" title="¡Bienvenido a JustWatch!">
+        <Empty icon="(｡•̀ᴗ-)✧" title="¡Bienvenido a Just-Play!">
           <span>Añada su servidor Xtream (el de su PC), una lista M3U o instale extensiones de Mangayomi para empezar.</span>
           <div className="row" style={{ justifyContent: "center" }}>
             <button className="btn primary" onClick={() => go({ id: "settings" })}>Añadir fuente</button>

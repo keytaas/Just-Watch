@@ -66,7 +66,7 @@ export const jwBlocked = (...t: (string | undefined | null)[]) => t.some((x) => 
 const cleanPage = (p: MPage): MPage => ({ ...p, list: (p.list ?? []).filter((i) => !jwBlocked(i.name, i.link)) });
 async function cleanDetail(p: Promise<MDetail>, url: string): Promise<MDetail> {
   const d = await p;
-  if (jwBlocked(d.name, d.title, d.description, (d.genre ?? []).join(" "), url)) throw new Error("Contenido bloqueado por el filtro de JustWatch.");
+  if (jwBlocked(d.name, d.title, d.description, (d.genre ?? []).join(" "), url)) throw new Error("Contenido bloqueado por el filtro de Just-Play.");
   return d;
 }
 

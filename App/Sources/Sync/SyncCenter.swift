@@ -3,10 +3,10 @@ import UIKit
 import Observation
 
 /*
- Sincronización con JustWatch del PC a través de Jellyfin (el mismo usuario en los dos equipos).
+ Sincronización con Just-Play del PC a través de Jellyfin (el mismo usuario en los dos equipos).
  Se sincroniza «Continuar viendo» y «Mi lista» de Jellyfin, Xtream y las fuentes integradas.
 
- En Jellyfin hay un solo documento, en las preferencias de pantalla propias de JustWatch ("justwatch-sync"),
+ En Jellyfin hay un solo documento, en las preferencias de pantalla propias de la app ("justwatch-sync"),
  con el mismo formato que desktop/src/lib/sync.ts:
    { v: 1, p: { <clave>: SyncProgress }, f: { <clave>: SyncFavorite } }
  Claves neutras, iguales en los dos equipos:
@@ -106,7 +106,7 @@ enum SyncError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .damaged: "El documento de sincronización de Jellyfin está dañado."
-        case .version: "Jellyfin tiene datos de otra versión de JustWatch: actualice la app en los dos equipos."
+        case .version: "Jellyfin tiene datos de otra versión de Just-Play: actualice la app en los dos equipos."
         }
     }
 }
@@ -551,7 +551,7 @@ final class SyncCenter {
         timer = nil
         let app = UIApplication.shared
         let box = BackgroundTaskBox()
-        box.id = app.beginBackgroundTask(withName: "JustWatch sync") {
+        box.id = app.beginBackgroundTask(withName: "Just-Play sync") {
             app.endBackgroundTask(box.id)
             box.id = .invalid
         }
@@ -609,7 +609,7 @@ struct SyncSettingsSection: View {
         } header: {
             Text("Sincronización")
         } footer: {
-            Text("«Continuar viendo» y «Mi lista» (Jellyfin, Xtream y fuentes integradas) se guardan en su Jellyfin y se comparten con JustWatch del PC. Use el mismo usuario de Jellyfin en los dos. Fuera de casa hace falta Tailscale.")
+            Text("«Continuar viendo» y «Mi lista» (Jellyfin, Xtream y fuentes integradas) se guardan en su Jellyfin y se comparten con Just-Play del PC. Use el mismo usuario de Jellyfin en los dos. Fuera de casa hace falta Tailscale.")
         }
     }
 }

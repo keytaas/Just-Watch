@@ -37,7 +37,7 @@ function SyncPanel() {
           <p className="hint" style={{ marginTop: 10 }}>Se guarda en su Jellyfin. Use el mismo usuario de Jellyfin aquí y en el iPhone.</p>
         </>
       ) : (
-        <p className="hint">Añada su Jellyfin como fuente (o su URL y clave API en «Descargas y Jellyfin») para sincronizar con JustWatch del iPhone.</p>
+        <p className="hint">Añada su Jellyfin como fuente (o su URL y clave API en «Descargas y Jellyfin») para sincronizar con Just-Play del iPhone.</p>
       )}
     </div>
   );
@@ -210,7 +210,7 @@ export function SettingsPage() {
           </div>
           <div className="panel">
             <h3><Clapperboard size={18} /> Acerca de</h3>
-            <p className="hint">JustWatch para escritorio · versión 0.1.0 · la misma app que en el iPhone.</p>
+            <p className="hint">Just-Play para escritorio · versión 0.1.0 · la misma app que en el iPhone.</p>
           </div>
         </div>
       </div>

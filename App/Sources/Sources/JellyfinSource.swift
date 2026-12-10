@@ -31,7 +31,7 @@ final class JellyfinSource: MediaSource {
     }
 
     private var authHeader: String {
-        var h = #"MediaBrowser Client="JustWatch", Device="\#(UIDevice.current.name)", DeviceId="\#(Self.deviceID)", Version="1.0""#
+        var h = #"MediaBrowser Client="Just-Play", Device="\#(UIDevice.current.name)", DeviceId="\#(Self.deviceID)", Version="1.0""#
         if let token { h += #", Token="\#(token)""# }
         return h
     }
@@ -79,7 +79,7 @@ final class JellyfinSource: MediaSource {
     }
 
     // MARK: Sincronización con el PC
-    // Un documento en las preferencias de pantalla propias de JustWatch, que solo ve este usuario
+    // Un documento en las preferencias de pantalla propias de la app, que solo ve este usuario
     // («client» admite como mucho 32 letras). Formato en Sync/SyncCenter.swift.
 
     private static let syncID = "justwatch-sync"

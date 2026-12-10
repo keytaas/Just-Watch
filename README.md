@@ -1,4 +1,8 @@
-# JustWatch
+# Just-Play
+
+> La app se llama **Just-Play** (icono, ventanas, releases e instaladores). «JustWatch» queda solo en nombres internos
+> (este repo, el proyecto de Xcode, los identificadores) y en las carpetas de descarga `Importar/JustWatch/…` que ordena
+> JustSet: no cambiarlos, o se pierden los datos guardados y el importador de la ASUS deja de encontrar los archivos.
 
 App iOS en SwiftUI para ver streaming desde tus propias fuentes, organizado en apartados: **Anime, H, Manga, Películas, Series, TV en vivo**.
 
@@ -46,7 +50,7 @@ descomprimen en Jellyfin, AniList y YouTube Music. Ver [desktop/README.md](deskt
 
 ## Obtener el .ipa
 
-Cada push compila en GitHub Actions (macOS) y publica `JustWatch.ipa` (sin firmar) en **Releases** como `build-N`, para descargarlo directo desde el iPhone.
+Cada push compila en GitHub Actions (macOS) y publica `JustPlay.ipa` (sin firmar) en **Releases** como `build-N`, para descargarlo directo desde el iPhone.
 
 Instálalo con Sideloadly, AltStore, SideStore o TrollStore, que lo firman con tu cuenta.
 

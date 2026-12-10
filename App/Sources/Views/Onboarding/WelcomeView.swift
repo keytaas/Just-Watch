@@ -13,7 +13,7 @@ struct WelcomeView: View {
                     .rotationEffect(.degrees(appear ? 0 : -20))
                     .scaleEffect(appear ? 1 : 0.5)
                 VStack(spacing: 10) {
-                    Text("Bienvenido a JustWatch")
+                    Text("Bienvenido a Just-Play")
                         .font(.system(size: 32, weight: .heavy, design: .rounded))
                         .multilineTextAlignment(.center)
                     Text("Anime, H, películas, series y TV en vivo desde tus propias fuentes. Empieza conectando tu servidor Xtream Codes.")

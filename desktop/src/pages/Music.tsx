@@ -103,7 +103,7 @@ function Login() {
   const [cookies, setCookies] = useState("");
   return (
     <Empty icon="♪(´▽｀)" title="Conecte su YouTube Music">
-      <span style={{ maxWidth: 460 }}>Se abrirá una ventanita de Google. Inicie sesión una vez y JustWatch guardará la sesión para leer su historial y sus «Me gusta».</span>
+      <span style={{ maxWidth: 460 }}>Se abrirá una ventanita de Google. Inicie sesión una vez y Just-Play guardará la sesión para leer su historial y sus «Me gusta».</span>
       <button className="btn primary" onClick={() => ytmLogin().catch((e) => toast(errText(e), "err"))}><LogIn size={16} /> Iniciar sesión</button>
       <button className="link" onClick={() => setManual(!manual)}>¿Google no le deja entrar? Pegar cookies a mano</button>
       {manual && (

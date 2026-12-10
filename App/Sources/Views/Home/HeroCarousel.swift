@@ -14,7 +14,7 @@ struct HeroCarousel: View {
                     AnimatedBackground()
                     VStack(spacing: 10) {
                         AppLogo(size: 70)
-                        Text("JustWatch").font(.system(size: 30, weight: .heavy, design: .rounded))
+                        Text("Just-Play").font(.system(size: 30, weight: .heavy, design: .rounded))
                         if model.isLoading { ProgressView().tint(.white).padding(.top, 6) }
                     }
                 }
@@ -46,7 +46,7 @@ struct HeroCarousel: View {
         .overlay(alignment: .topLeading) {
             HStack(spacing: 8) {
                 AppLogo(size: 30)
-                Text("JustWatch").font(.system(size: 20, weight: .heavy, design: .rounded))
+                Text("Just-Play").font(.system(size: 20, weight: .heavy, design: .rounded))
             }
             .padding(.horizontal)
             .padding(.top, 60)

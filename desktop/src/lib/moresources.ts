@@ -19,7 +19,7 @@ const DEVICE = (() => {
 const jfSessions = new Map<string, Promise<{ token: string; user: string }>>();
 const jfBase = (s: Jelly) => trimEnd(withScheme(s.server, "http://"));
 const jfAuth = (token?: string) =>
-  `MediaBrowser Client="JustWatch", Device="Escritorio", DeviceId="${DEVICE}", Version="1.0"${token ? `, Token="${token}"` : ""}`;
+  `MediaBrowser Client="Just-Play", Device="Escritorio", DeviceId="${DEVICE}", Version="1.0"${token ? `, Token="${token}"` : ""}`;
 
 async function jfCall(s: Jelly, path: string, q: Record<string, string> = {}, token?: string, body?: unknown) {
   const url = `${jfBase(s)}/${path}${Object.keys(q).length ? "?" + new URLSearchParams(q) : ""}`;
@@ -150,7 +150,7 @@ export function jfRebase(s: Jelly, url?: string) {
   return url && i >= 0 ? jfBase(s) + url.slice(i) : url;
 }
 
-// Sincronización con el iPhone: un documento en las preferencias de pantalla propias de JustWatch,
+// Sincronización con el iPhone: un documento en las preferencias de pantalla propias de la app,
 // que solo ve este usuario de Jellyfin («client» admite como mucho 32 letras).
 const SYNC_ID = "justwatch-sync";
 
