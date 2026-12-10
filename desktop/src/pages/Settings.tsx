@@ -174,6 +174,7 @@ export function SettingsPage() {
         {tab === "downloads" && (
           <>
           <DataSaverPanel />
+          <TracksPanel />
           <div className="panel">
             <h3><Download size={18} /> Descargas</h3>
             <p className="hint">Las descargas van a su carpeta de importación (puede ser una carpeta compartida por Samba) y los .zip/.7z/.rar se descomprimen ahí mismo. Si además pone una carpeta de destino, lo descomprimido y los vídeos se llevan allí. Al terminar se pide a Jellyfin que escanee.</p>
@@ -280,6 +281,26 @@ function DataSaverPanel() {
         Ahora: {on ? (mode === "on" ? "activo" : "activo · datos móviles") : mode === "auto" ? "apagado · Wi-Fi o cable" : "apagado"}
       </p>
       <p className="hint">En automático se enciende al usar datos móviles (en el móvil) o con el ahorro de datos del sistema. Con él: vídeo de Jellyfin y HLS a unos 480p, música de Jellyfin a 128 kbps y manga de MangaDex en versión ligera. Los cambios valen desde el siguiente vídeo, canción o capítulo.</p>
+    </div>
+  );
+}
+
+const LANGS = [{ id: "", label: "Lo del vídeo" }, { id: "es", label: "Español" }, { id: "en", label: "Inglés" }, { id: "ja", label: "Japonés" }];
+
+/** Subtítulos y audio preferidos (se recuerda lo último que elija en «Pistas» del reproductor). */
+function TracksPanel() {
+  const s = settings.use();
+  return (
+    <div className="panel">
+      <h3><Clapperboard size={18} /> Subtítulos y audio</h3>
+      <div className="field"><label>Subtítulos</label>
+        <Tabs id="sublang" value={s.subLang ?? ""} onChange={(v) => settings.set({ subLang: v })} options={[...LANGS, { id: "off", label: "Sin subtítulos" }]} /></div>
+      <div className="field" style={{ marginTop: 8 }}><label>Audio</label>
+        <Tabs id="audiolang" value={s.audioLang ?? ""} onChange={(v) => settings.set({ audioLang: v })} options={LANGS.map((l) => (l.id ? l : { ...l, label: "El del vídeo" }))} /></div>
+      <div className="field" style={{ marginTop: 8 }}><label>Tamaño de subtítulos</label>
+        <Tabs id="subsize" value={String(s.subSize ?? 100)} onChange={(v) => settings.set({ subSize: Number(v) })}
+          options={[{ id: "80", label: "Pequeño" }, { id: "100", label: "Normal" }, { id: "125", label: "Grande" }, { id: "150", label: "Muy grande" }]} /></div>
+      <p className="hint">Se eligen solos en los vídeos con varias pistas (Jellyfin y HLS). Si cambia la pista en el botón «Pistas» del reproductor, se recuerda para la próxima vez.</p>
     </div>
   );
 }

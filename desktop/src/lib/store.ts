@@ -56,6 +56,10 @@ export interface Settings {
   splashSound: boolean;
   /** Ahorro de datos: automático (datos móviles), siempre o nunca. */
   dataSaver: "auto" | "on" | "off";
+  /** Pistas preferidas: código de idioma, "off" (sin subtítulos) o "" (lo del vídeo). Tamaño de subtítulos en %. */
+  subLang: string;
+  audioLang: string;
+  subSize: number;
   /** Adónde van las descargas: al servidor (Importar) o a este equipo (Descargados). */
   downloadDest: "server" | "device";
 }
@@ -85,6 +89,9 @@ export const settings = createStore<Settings>("jw.settings", {
   externalPlayer: "",
   splashSound: true,
   dataSaver: "auto",
+  subLang: "",
+  audioLang: "",
+  subSize: 100,
   downloadDest: "server",
 });
 
