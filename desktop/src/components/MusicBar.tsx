@@ -15,7 +15,7 @@ export function MusicBar() {
     <AnimatePresence>
       {s && (
         <motion.div className="music-bar" initial={{ y: 90, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 90, opacity: 0 }} transition={{ type: "spring", stiffness: 320, damping: 30 }}>
-          <img src={s.thumb} alt="" referrerPolicy="no-referrer" className={m.playing ? "spin-soft" : ""} />
+          <img src={s.thumb || `https://i.ytimg.com/vi/${s.videoId}/hqdefault.jpg`} alt="" referrerPolicy="no-referrer" className={m.playing ? "spin-soft" : ""} />
           <div className="mb-info">
             <b>{s.title}</b>
             <small>{m.error ?? s.artist}</small>
@@ -47,7 +47,7 @@ export function MusicBar() {
                 <h3>A continuación</h3>
                 {m.queue.map((q, i) => (
                   <div key={q.videoId + i} className={`song ${i === m.index ? "active" : ""}`} onClick={() => jump(i)}>
-                    <img src={q.thumb} alt="" referrerPolicy="no-referrer" />
+                    <img src={q.thumb || `https://i.ytimg.com/vi/${q.videoId}/mqdefault.jpg`} alt="" referrerPolicy="no-referrer" />
                     <div style={{ minWidth: 0 }}><b>{q.title}</b><small>{q.artist}</small></div>
                   </div>
                 ))}

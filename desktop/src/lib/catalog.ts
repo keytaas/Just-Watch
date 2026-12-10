@@ -47,7 +47,7 @@ export interface Detail {
 
 export const SECTIONS: { id: SectionId; title: string; subtitle: string; colors: [string, string] }[] = [
   { id: "anime", title: "Anime", subtitle: "Series y películas de anime", colors: ["#618cff", "#9e59ff"] },
-  { id: "hentai", title: "H", subtitle: "Contenido +18", colors: ["#ff4d80", "#d926bf"] },
+  { id: "hentai", title: "Hentai", subtitle: "Anime +18", colors: ["#ff4d80", "#d926bf"] },
   { id: "jav", title: "JAV", subtitle: "Películas japonesas +18", colors: ["#ff7a59", "#e0287a"] },
   { id: "manga", title: "Manga", subtitle: "Manga, manhwa y doujin", colors: ["#ffa040", "#ff5959"] },
   { id: "movies", title: "Películas", subtitle: "Todo el cine", colors: ["#f2404d", "#8c1a59"] },
@@ -64,6 +64,7 @@ export function classify(cat: Category, overrides: Record<string, string>): Sect
   if (o) return o as SectionId;
   const n = cat.name.toLowerCase();
   if (has(n, ["jav", "japan adult", "av idol", "censored", "fc2", "caribbeancom", "1pondo"])) return "jav";
+  if (/^h[\s_-]*(fotos|videos|vídeos|anime|manga|doujin)\b|^h$/i.test(n)) return "hentai";
   if (has(n, ["hentai", "xxx", "adult", "+18", "18+", "porn", "uncensored", "sin censura", "erotic", "erótic", "h-anime", "hanime"]) && !n.includes("adult swim")) return "hentai";
   if (["manga", "manhwa", "manhua", "comic", "cómic", "webtoon", "doujin"].some((w) => n.includes(w))) return "manga";
   if (has(n, ["anime", "animé", "crunchyroll", "funimation", "donghua", "japon", "japan", "otaku", "shonen", "isekai", "ova", "ona"])) return "anime";

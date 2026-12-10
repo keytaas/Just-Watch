@@ -35,7 +35,13 @@ export interface Song {
 const text = (o: any): string => (o?.runs ? o.runs.map((r: any) => r.text).join("") : o?.simpleText ?? "");
 
 function thumb(o: any): string | undefined {
-  const list = o?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? o?.thumbnails;
+  // Llega como renderer con .thumbnail, como thumbnailRenderer (.musicThumbnailRenderer) o como lista suelta.
+  const list =
+    o?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ??
+    o?.musicThumbnailRenderer?.thumbnail?.thumbnails ??
+    o?.thumbnail?.thumbnails ??
+    o?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails ??
+    o?.thumbnails;
   let u: string | undefined = list?.[list.length - 1]?.url;
   if (u?.startsWith("//")) u = "https:" + u;
   return u?.replace(/=w\d+-h\d+/, "=w300-h300");

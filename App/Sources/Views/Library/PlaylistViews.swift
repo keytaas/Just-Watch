@@ -300,7 +300,7 @@ struct UserPlaylistScreen: View {
             switch e.extCategory {
             case "jav": return "JAV"
             case "manga": return "Manga +18"
-            case "hentai": return "H"
+            case "hentai": return "Hentai"
             default: return "Anime"
             }
         }

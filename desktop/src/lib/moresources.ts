@@ -82,18 +82,27 @@ export async function jfCategories(s: Jelly, kind: Kind): Promise<Category[]> {
   const out: Category[] = [];
   for (const v of views ?? []) {
     const ct = v.CollectionType ?? "mixed";
-    if (["music", "playlists", "livetv", "books", "photos", "boxsets"].includes(ct)) continue;
+    // Solo bibliotecas de vídeo: fuera música, fotos (y «vídeos caseros y fotos»), libros, TV y colecciones.
+    if (["music", "musicvideos", "playlists", "livetv", "books", "photos", "homevideos", "boxsets", "folders"].includes(ct)) continue;
+    if (/fotos|photos|im[aá]genes|m[uú]sica|music/i.test(v.Name ?? "")) continue;
     const k: Kind = ct === "tvshows" ? "series" : "movie";
     if (k === kind) out.push({ sourceId: s.id, kind, id: `lib|${ct}|${v.Id}`, name: v.Name });
   }
-  if (kind === "movie") for (const p of await jfPlaylists(s)) out.push({ sourceId: s.id, kind, id: `pl||${p.id}`, name: `Lista: ${p.name}` });
+  // Solo listas de vídeo (las de canciones van en Música).
+  if (kind === "movie") {
+    const lists = (await jfPlaylists(s)).filter((p) => p.mediaType !== "Audio");
+    // Jellyfin no siempre rellena MediaType: se mira el primer elemento de cada lista.
+    const firstType = await Promise.all(lists.map((p) =>
+      jfCall(s, `Playlists/${p.id}/Items`, { UserId: user, Limit: "1" }, token).then((d) => (d.Items?.[0]?.Type as string) ?? "", () => "")));
+    lists.forEach((p, i) => { if (!["Audio", "MusicVideo", "MusicAlbum", "Photo"].includes(firstType[i])) out.push({ sourceId: s.id, kind, id: `pl||${p.id}`, name: `Lista: ${p.name}` }); });
+  }
   return out;
 }
 
 export async function jfPlaylists(s: Jelly) {
   const { token, user } = await jfLogin(s);
-  const d = await jfCall(s, `Users/${user}/Items`, { IncludeItemTypes: "Playlist", Recursive: "true", SortBy: "SortName" }, token);
-  return ((d.Items ?? []) as Record<string, any>[]).map((x) => ({ id: x.Id as string, name: x.Name as string }));
+  const d = await jfCall(s, `Users/${user}/Items`, { IncludeItemTypes: "Playlist", Recursive: "true", SortBy: "SortName", Fields: "MediaType" }, token);
+  return ((d.Items ?? []) as Record<string, any>[]).map((x) => ({ id: x.Id as string, name: x.Name as string, mediaType: (x.MediaType as string | undefined) ?? "" }));
 }
 
 export async function jfItems(s: Jelly, categoryId: string): Promise<Item[]> {

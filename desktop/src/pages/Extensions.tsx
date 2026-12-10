@@ -184,7 +184,7 @@ export function ExtSourcePage({ extId }: { extId: string }) {
   return (
     <PageWrap>
       <div className="row" style={{ marginBottom: 6 }}>
-        <img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 44, height: 44, borderRadius: 12 }} />
+        <img src={e.iconUrl} alt="" referrerPolicy="no-referrer" style={{ width: 44, height: 44, borderRadius: 12 }} onError={(x) => ((x.target as HTMLImageElement).style.visibility = "hidden")} />
         <div>
           <h1 className="page-title" style={{ margin: 0 }}>{e.name}</h1>
           <small className="muted">{e.baseUrl}</small>

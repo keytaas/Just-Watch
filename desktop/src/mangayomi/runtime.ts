@@ -210,8 +210,11 @@ export const ext = {
   /** Cabeceras para las imágenes, si la extensión las pide (getHeaders). */
   async imageHeaders(id: string): Promise<Record<string, string> | null> {
     const e = extStore.get().installed[id];
-    if (!e?.code.includes("getHeaders(")) return null;
-    try { return await callExt<Record<string, string>>(id, "getHeaders", e.baseUrl); } catch { return null; }
+    if (!e) return null;
+    // Muchas webs (MangaDex, ManhwaWeb…) solo sirven portadas con su propio Referer: sin él salen en blanco.
+    const base = { Referer: e.baseUrl.replace(/\/+$/, "") + "/" };
+    if (!e.code.includes("getHeaders(")) return base;
+    try { return { ...base, ...(await callExt<Record<string, string>>(id, "getHeaders", e.baseUrl)) }; } catch { return base; }
   },
   setPref(id: string, key: string, value: unknown) {
     const e = extStore.get().installed[id];

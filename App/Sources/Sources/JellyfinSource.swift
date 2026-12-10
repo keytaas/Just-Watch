@@ -187,12 +187,17 @@ final class JellyfinSource: MediaSource {
         for v in views {
             guard let id = J.str(v["Id"]), let name = J.str(v["Name"]) else { continue }
             let ct = J.str(v["CollectionType"]) ?? "mixed"
-            if ["music", "playlists", "livetv", "books", "photos", "boxsets"].contains(ct) { continue }
+            // Solo bibliotecas de vídeo: fuera música, fotos, libros, TV y colecciones.
+            if ["music", "musicvideos", "playlists", "livetv", "books", "photos", "homevideos", "boxsets", "folders"].contains(ct) { continue }
+            if name.range(of: "fotos|photos|im[aá]genes|m[uú]sica|music", options: [.regularExpression, .caseInsensitive]) != nil { continue }
             let k: MediaKind = ct == "tvshows" ? .series : .movie
             if k == kind { out.append(MediaCategory(sourceID: config.id, remoteID: "lib|\(ct)|\(id)", kind: k, name: name)) }
         }
         if kind == .movie {
             for p in try await playlists() {
+                // Las listas de canciones van en Música, no aquí.
+                let first = J.array((try? await request("Playlists/\(p.id)/Items", ["UserId": uid, "Limit": "1"]) as? [String: Any])?["Items"]).first
+                if let t = J.str(first?["Type"]), ["Audio", "MusicVideo", "MusicAlbum", "Photo"].contains(t) { continue }
                 out.append(MediaCategory(sourceID: config.id, remoteID: "pl||\(p.id)", kind: .movie, name: "Lista: \(p.name)"))
             }
         }

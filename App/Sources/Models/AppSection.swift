@@ -9,7 +9,7 @@ enum AppSection: String, CaseIterable, Identifiable, Codable, Hashable {
     var title: String {
         switch self {
         case .anime: "Anime"
-        case .hentai: "H"
+        case .hentai: "Hentai"
         case .jav: "JAV"
         case .manga: "Manga"
         case .movies: "Películas"
@@ -75,6 +75,7 @@ enum SectionClassifier {
     static func section(for category: MediaCategory) -> AppSection {
         let name = " " + category.name.lowercased() + " "
         if ["jav", "av idol", "gravure"].contains(where: { containsWord($0, in: name) }) { return .jav }
+        if category.name.range(of: "^h[\\s_-]*(fotos|videos|vídeos|anime|manga|doujin)\\b|^h$", options: [.regularExpression, .caseInsensitive]) != nil { return .hentai }
         if adult.contains(where: { containsWord($0, in: name) }) && !adultExceptions.contains(where: { name.contains($0) }) {
             return .hentai
         }

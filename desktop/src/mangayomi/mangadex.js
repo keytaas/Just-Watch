@@ -4,11 +4,11 @@ const mangayomiSources = [{
   "id": 720100,
   "baseUrl": "https://mangadex.org",
   "apiUrl": "https://api.mangadex.org",
-  "iconUrl": "https://mangadex.org/favicon.ico",
+  "iconUrl": "https://www.google.com/s2/favicons?sz=128&domain=mangadex.org",
   "typeSource": "single",
   "itemType": 0,
   "isNsfw": false,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "pkgPath": "manga/mangadex.js"
 }];
 
