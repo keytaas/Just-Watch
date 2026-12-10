@@ -227,28 +227,46 @@ export function stats(songs: Song[]): Stats {
 
 export type HomeItem =
   | { kind: "song"; song: Song }
-  | { kind: "list"; title: string; subtitle: string; thumb?: string; playlistId: string; browseId?: string };
+  /** Vídeo musical: miniatura 16:9. */
+  | { kind: "video"; song: Song }
+  | { kind: "list"; title: string; subtitle: string; thumb?: string; playlistId: string; browseId?: string; album?: boolean }
+  | { kind: "artist"; id: string; name: string; subtitle: string; thumb?: string };
 export interface HomeShelf { title: string; items: HomeItem[] }
+export interface HomeChip { title: string; params: string }
+export interface MoodTile { title: string; params: string; color: string }
+
+/** Cómo se dibuja una fila: canciones en columnas, vídeos anchos, artistas en círculo o portadas. */
+export function shelfStyle(s: HomeShelf): "songs" | "videos" | "artists" | "covers" {
+  const n = Math.max(s.items.length, 1);
+  const count = (k: HomeItem["kind"]) => s.items.filter((i) => i.kind === k).length;
+  if (count("artist") * 2 > n) return "artists";
+  if (count("video") * 2 > n) return "videos";
+  if (count("song") * 2 > n) return "songs";
+  return "covers";
+}
 
 function twoRow(r: any): HomeItem | null {
   const title = text(r.title);
   if (!title) return null;
   const subtitle = text(r.subtitle);
   const th = thumb(r.thumbnailRenderer ?? r);
+  const wide = String(r.aspectRatio ?? "").includes("16_9");
   const vid = r.navigationEndpoint?.watchEndpoint?.videoId;
   if (vid) {
     const by = (r.subtitle?.runs ?? []).map((x: any) => x.text).filter((t: string) => t.trim() && t.trim() !== "•");
-    return { kind: "song", song: { videoId: vid, title, artist: by[0] === "Canción" || by[0] === "Song" ? by[1] ?? "" : by[0] ?? "", thumb: th } };
+    const s: Song = { videoId: vid, title, artist: by[0] === "Canción" || by[0] === "Song" || by[0] === "Vídeo" || by[0] === "Video" ? by[1] ?? "" : by[0] ?? "", thumb: th };
+    return { kind: wide ? "video" : "song", song: s };
   }
+  const be = r.navigationEndpoint?.browseEndpoint;
+  const pageType = be?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType;
+  if (pageType === "MUSIC_PAGE_TYPE_ARTIST" && be?.browseId) return { kind: "artist", id: be.browseId, name: title, subtitle, thumb: th };
   const play = r.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint;
   const playlistId = play?.watchPlaylistEndpoint?.playlistId ?? play?.watchEndpoint?.playlistId;
   if (!playlistId) return null;
-  return { kind: "list", title, subtitle, thumb: th, playlistId, browseId: r.navigationEndpoint?.browseEndpoint?.browseId };
+  return { kind: "list", title, subtitle, thumb: th, playlistId, browseId: be?.browseId, album: pageType === "MUSIC_PAGE_TYPE_ALBUM" };
 }
 
-/** «Mi feed»: las estanterías de la portada de YouTube Music (con su cuenta, personalizadas). */
-export async function home(): Promise<HomeShelf[]> {
-  const j = await call("browse", { browseId: "FEmusic_home" });
+function shelvesIn(j: any): HomeShelf[] {
   const out: HomeShelf[] = [];
   const visit = (o: any) => {
     if (!o || typeof o !== "object") return;
@@ -273,6 +291,67 @@ export async function home(): Promise<HomeShelf[]> {
   };
   visit(j);
   return out;
+}
+
+function findAll(o: any, key: string, out: any[] = []): any[] {
+  if (!o || typeof o !== "object") return out;
+  if (Array.isArray(o)) { o.forEach((x) => findAll(x, key, out)); return out; }
+  for (const [k, v] of Object.entries(o)) { if (k === key) out.push(v); else findAll(v, key, out); }
+  return out;
+}
+const nextToken = (j: any): string | undefined => findAll(j, "nextContinuationData")[0]?.continuation;
+
+/** «Mi feed»: las estanterías de la portada de YouTube Music (con su cuenta, personalizadas). */
+export async function home(): Promise<HomeShelf[]> {
+  return (await homePage()).shelves;
+}
+
+/** Inicio con sus filtros de arriba y varias páginas más (como al bajar en YouTube Music). */
+export async function homePage(params?: string, pages = 4): Promise<{ shelves: HomeShelf[]; chips: HomeChip[] }> {
+  const j = await call("browse", { browseId: "FEmusic_home", ...(params ? { params } : {}) });
+  let shelves = shelvesIn(j);
+  const chips: HomeChip[] = findAll(j, "chipCloudChipRenderer")
+    .map((c) => ({ title: text(c.text), params: c.navigationEndpoint?.browseEndpoint?.params }))
+    .filter((c) => c.title && c.params);
+  let token = nextToken(j);
+  for (let n = 0; token && n < pages; n++) {
+    const t = encodeURIComponent(token);
+    const more = await call(`browse?ctoken=${t}&continuation=${t}&type=next`, {}).catch(() => null);
+    const next = more ? shelvesIn(more) : [];
+    if (!next.length) break;
+    shelves = shelves.concat(next);
+    token = nextToken(more);
+  }
+  const seen = new Set<string>();
+  return { shelves: shelves.filter((s) => !seen.has(s.title) && !!seen.add(s.title)), chips };
+}
+
+/** «Géneros y estados de ánimo». */
+export async function moods(): Promise<MoodTile[]> {
+  const j = await call("browse", { browseId: "FEmusic_moods_and_genres" });
+  const seen = new Set<string>();
+  return findAll(j, "musicNavigationButtonRenderer")
+    .map((b) => {
+      const argb = Number(b.solid?.leftStripeColor ?? 0xff7a5cff) >>> 0;
+      return { title: text(b.buttonText), params: b.clickCommand?.browseEndpoint?.params, color: `#${(argb & 0xffffff).toString(16).padStart(6, "0")}` };
+    })
+    .filter((m) => m.title && m.params && !seen.has(m.params) && !!seen.add(m.params));
+}
+
+/** Listas de un género o estado de ánimo. */
+export async function mood(params: string): Promise<HomeShelf[]> {
+  const j = await call("browse", { browseId: "FEmusic_moods_and_genres_category", params });
+  const sh = shelvesIn(j);
+  if (sh.length) return sh;
+  const items = findAll(j, "musicTwoRowItemRenderer").map(twoRow).filter((x): x is HomeItem => !!x);
+  return items.length ? [{ title: "Listas", items }] : [];
+}
+
+/** Radio de un artista. */
+export async function artistRadio(browseId: string): Promise<string | undefined> {
+  const j = await call("browse", { browseId });
+  const ids = findAll(j, "watchPlaylistEndpoint").map((w) => w.playlistId as string).filter(Boolean);
+  return ids.find((p) => p.startsWith("RD")) ?? ids[0];
 }
 
 function panelSongs(j: any): Song[] {

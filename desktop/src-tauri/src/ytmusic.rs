@@ -194,7 +194,7 @@ pub async fn ytm_call(app: AppHandle, endpoint: String, body: serde_json::Value)
         "user": {}
     });
     let r = reqwest::Client::new()
-        .post(format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"))
+        .post(format!("{ORIGIN}/youtubei/v1/{endpoint}{}prettyPrint=false", if endpoint.contains('?') { "&" } else { "?" }))
         .header("Content-Type", "application/json")
         .header("Origin", ORIGIN)
         .header("X-Origin", ORIGIN)
