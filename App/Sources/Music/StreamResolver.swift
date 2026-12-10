@@ -33,7 +33,8 @@ actor StreamResolver {
     init() {
         let saved = (try? Data(contentsOf: Self.fileURL))
             .flatMap { try? JSONDecoder().decode([String: ResolvedStream].self, from: $0) } ?? [:]
-        cache = saved.filter { $0.value.expires > Date() }
+        // Fuera los enlaces HE-AAC (itag 139) guardados de antes: ver `heAAC`.
+        cache = saved.filter { $0.value.expires > Date() && !Self.heAAC($0.value.url) }
     }
 
     func resolve(videoID: String) async throws -> ResolvedStream {
@@ -84,6 +85,12 @@ actor StreamResolver {
         }
     }
 
+    /// El AAC de 48 kbps de YouTube (itag 139) es HE-AAC: AVPlayer cree que dura el doble (la canción acaba a la mitad
+    /// de la barra y se queda en silencio sin pasar a la siguiente). Se usa siempre el AAC normal (itag 140).
+    static func heAAC(_ url: URL) -> Bool {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "itag" && $0.value == "139" } ?? false
+    }
+
     private static let vrAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
     /// Camino rápido: el cliente de YouTube para visores (no cifra los enlaces). Se comprueba que el enlace responde.
@@ -107,7 +114,7 @@ actor StreamResolver {
               (json["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK",
               let formats = (json["streamingData"] as? [String: Any])?["adaptiveFormats"] as? [[String: Any]] else { return nil }
         // AAC (audio/mp4): el que AVPlayer abre sin problemas.
-        let aac = formats.filter { ($0["mimeType"] as? String)?.hasPrefix("audio/mp4") == true && $0["url"] != nil }
+        let aac = formats.filter { ($0["mimeType"] as? String)?.hasPrefix("audio/mp4") == true && $0["url"] != nil && ($0["itag"] as? Int) != 139 }
         let sorted = aac.sorted { (($0["bitrate"] as? Int) ?? 0) < (($1["bitrate"] as? Int) ?? 0) }
         guard let f = preference == .dataSaver ? sorted.first : sorted.last,
               let s = f["url"] as? String, let url = URL(string: s) else { return nil }
@@ -127,8 +134,8 @@ actor StreamResolver {
         let streams = try await YouTube(videoID: videoID, methods: methods).streams
 
         // AAC in .m4a plays everywhere through AVPlayer; other audio-only formats only if the device can decode them.
-        let m4a = streams.filterAudioOnly().filter { $0.fileExtension == .m4a }
-        let audio = m4a.isEmpty ? streams.filterAudioOnly().filter { $0.isNativelyPlayable } : m4a
+        let m4a = streams.filterAudioOnly().filter { $0.fileExtension == .m4a && !heAAC($0.url) }
+        let audio = m4a.isEmpty ? streams.filterAudioOnly().filter { $0.isNativelyPlayable && !heAAC($0.url) } : m4a
         let chosen: YouTubeKit.Stream?
         switch preference {
         case .best: chosen = audio.highestAudioBitrateStream()
