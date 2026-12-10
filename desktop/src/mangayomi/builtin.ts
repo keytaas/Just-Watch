@@ -1,6 +1,7 @@
 import { fetch } from "@tauri-apps/plugin-http";
 import { createStore } from "../lib/store";
 import type { ExtInfo } from "./runtime";
+import mangadexCode from "./mangadex.js?raw";
 
 // Las fuentes no vienen dentro de la app: se descargan de un repositorio privado de GitHub
 // (carpetas anime/, jav/ y manga/ con extensiones Mangayomi JS, más _shared.js) usando un token de solo lectura.
@@ -24,10 +25,18 @@ interface RepoState {
 export const privRepo = createStore<RepoState>("jw.privrepo", { url: "", token: "", files: {}, lastSync: 0, status: "" });
 
 /** Extensiones descargadas, listas para instalar en el entorno aislado. */
+/** MangaDex viene dentro de la app (es público y sin +18), como en el iPhone. */
+function bundled(): BuiltinExt[] {
+  const m = mangadexCode.match(/const mangayomiSources = (\[[\s\S]*?\]);/);
+  if (!m) return [];
+  const src = JSON.parse(m[1])[0] as ExtInfo;
+  return [{ ...src, sourceCodeLanguage: 1, sourceCodeUrl: "", code: mangadexCode, category: "manga", builtin: true as const, repo: "Just-Play" }];
+}
+
 export function builtins(): BuiltinExt[] {
   const { files } = privRepo.get();
   const shared = files["_shared.js"]?.code ?? "";
-  return Object.entries(files).flatMap(([path, f]) => {
+  return bundled().concat(Object.entries(files).flatMap(([path, f]) => {
     const parts = path.split("/");
     if (parts.length !== 2 || !path.endsWith(".js")) return [];
     const m = f.code.match(/const mangayomiSources = (\[[\s\S]*?\]);/);
@@ -37,7 +46,7 @@ export function builtins(): BuiltinExt[] {
     const folder = parts[0];
     const category: ExtCategory = folder === "manga" ? "manga" : folder === "jav" ? "jav" : src.isNsfw ? "hentai" : "anime";
     return [{ ...src, sourceCodeLanguage: 1, sourceCodeUrl: "", code: `${shared}\n${f.code}`, category, builtin: true as const, repo: "privado" }];
-  });
+  }));
 }
 
 /** Acepta https://github.com/dueño/repo, …/tree/rama/carpeta o dueño/repo. */
