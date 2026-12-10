@@ -1,56 +1,75 @@
 import SwiftUI
 import AVFoundation
 
-/// Intro corta: mientras carga se ve la mascota fija (pantalla de arranque de iOS); al abrir,
-/// esta vista sigue desde la misma imagen con ondas «Pulso», estrellas y un sonidito cósmico (~1,3 s).
-/// Se toca para saltarla. El sonido respeta el interruptor de silencio y no corta la música de otras apps.
+/// Intro corta: mientras carga, iOS enseña la pantalla de Lyra (LaunchScreen.storyboard); al abrir,
+/// esta vista sigue desde la misma imagen con destellos, ondas «Pulso», el sonidito cósmico y
+/// «Now loading…» con su barra abajo (~1,2 s). Un toque la salta.
+/// El sonido respeta el interruptor de silencio y no corta la música de otras apps.
 struct IntroSplash: View {
     var onFinish: () -> Void
     @AppStorage("splash.sound") private var soundOn = true
     @State private var go = false
+    @State private var progress: CGFloat = 0.15
     @State private var leaving = false
     @State private var player: AVAudioPlayer?
 
-    /// Mismo tamaño que la imagen de arranque (720 px a 3x = 240 pt) para que no haya salto.
-    private let side: CGFloat = 240
-    private let stars: [(CGFloat, CGFloat, CGFloat, Double)] = (0..<45).map { _ in
-        (.random(in: 0...1), .random(in: 0...1), .random(in: 1...3), .random(in: 0...0.5))
+    private let stars: [(CGFloat, CGFloat, CGFloat, Double)] = (0..<36).map { _ in
+        (.random(in: 0...1), .random(in: 0...1), .random(in: 6...14), .random(in: 0...0.5))
     }
 
     var body: some View {
         GeometryReader { geo in
+            let landscape = geo.size.width > geo.size.height
             ZStack {
-                Color("LaunchBackground").ignoresSafeArea()
+                Color("LaunchBackground")
+                Image(landscape ? "LyraLandscape" : "LyraPortrait")
+                    .resizable().scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .scaleEffect(go ? 1.04 : 1)
+                    .animation(.easeOut(duration: 1.4), value: go)
 
                 ForEach(stars.indices, id: \.self) { i in
                     let s = stars[i]
                     Image(systemName: "sparkle")
-                        .font(.system(size: s.2 * 3))
+                        .font(.system(size: s.2))
                         .foregroundStyle(.white)
+                        .shadow(color: .purple, radius: 4)
                         .position(x: s.0 * geo.size.width, y: s.1 * geo.size.height)
-                        .scaleEffect(go ? 1 : 0.2)
+                        .scaleEffect(go ? 1 : 0.1)
                         .opacity(go ? 0.9 : 0)
-                        .animation(.easeOut(duration: 0.5).delay(s.3), value: go)
+                        .animation(.easeOut(duration: 0.45).delay(s.3), value: go)
                 }
 
-                ForEach(0..<3) { i in
+                ForEach(0..<2) { i in
                     Circle()
                         .stroke(LinearGradient(colors: [.pink, .purple], startPoint: .top, endPoint: .bottom), lineWidth: 3)
-                        .frame(width: side, height: side)
-                        .scaleEffect(go ? 2.2 : 1)
-                        .opacity(go ? 0 : 0.9)
-                        .animation(.easeOut(duration: 1.0).delay(Double(i) * 0.18), value: go)
+                        .frame(width: 160, height: 160)
+                        .scaleEffect(go ? 4 : 0.6)
+                        .opacity(go ? 0 : 0.8)
+                        .animation(.easeOut(duration: 1.1).delay(Double(i) * 0.2), value: go)
                 }
 
-                Image("LaunchMascot")
-                    .resizable().scaledToFit()
-                    .frame(width: side, height: side)
-                    .shadow(color: .purple.opacity(go ? 0.9 : 0), radius: 28)
-                    .scaleEffect(go ? 1.06 : 1)
-                    .animation(.spring(response: 0.35, dampingFraction: 0.45), value: go)
+                VStack(spacing: 8) {
+                    Spacer()
+                    Text("Now loading…")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .shadow(color: .purple, radius: 6)
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.18))
+                        Capsule()
+                            .fill(LinearGradient(colors: [.pink, .purple, .cyan], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: 220 * progress)
+                            .shadow(color: .pink, radius: 6)
+                    }
+                    .frame(width: 220, height: 6)
+                }
+                .padding(.bottom, geo.safeAreaInsets.bottom + 40)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .ignoresSafeArea()
         .opacity(leaving ? 0 : 1)
         .allowsHitTesting(!leaving)
         .contentShape(Rectangle())
@@ -58,7 +77,8 @@ struct IntroSplash: View {
         .task {
             playSound()
             go = true
-            try? await Task.sleep(for: .seconds(1.1))
+            withAnimation(.easeInOut(duration: 1.1)) { progress = 1 }
+            try? await Task.sleep(for: .seconds(1.2))
             finish()
         }
     }
@@ -75,7 +95,7 @@ struct IntroSplash: View {
         guard !leaving else { return }
         withAnimation(.easeIn(duration: 0.3)) { leaving = true }
         Task {
-            try? await Task.sleep(for: .seconds(0.6))
+            try? await Task.sleep(for: .seconds(0.5))
             // Vuelve al modo normal de reproducción para vídeo y música (tras acabar el sonidito).
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             onFinish()

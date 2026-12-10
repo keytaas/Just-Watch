@@ -36,10 +36,7 @@ targets:
         CFBundleDisplayName: Just-Play
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen:
-          UIColorName: LaunchBackground
-          UIImageName: LaunchMascot
-          UIImageRespectsSafeAreaInsets: false
+        UILaunchStoryboardName: LaunchScreen
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiresFullScreen: false
         UIUserInterfaceStyle: Dark

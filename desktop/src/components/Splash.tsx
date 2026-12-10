@@ -2,16 +2,26 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import { settings } from "../lib/store";
 
-/**
- * Intro corta: index.html enseña la mascota fija mientras carga; al montar React seguimos desde
- * la misma imagen con ondas «Pulso», estrellas y un sonidito cósmico (~1,3 s). Un clic la salta.
- */
 let played = false;
 
+/** Ancho (en %) al que llegó la barra de index.html, para seguir desde ahí. */
+function bootProgress(): number {
+  const bar = document.querySelector<HTMLElement>("#boot .bar");
+  const fill = document.querySelector<HTMLElement>("#boot .bar i");
+  if (!bar || !fill || !bar.clientWidth) return 15;
+  return Math.round((fill.getBoundingClientRect().width / bar.getBoundingClientRect().width) * 100);
+}
+
+/**
+ * Intro corta: index.html enseña a Lyra y «Now loading…» mientras carga; al montar React seguimos
+ * desde la misma imagen con destellos, ondas «Pulso», el sonidito cósmico y la barra hasta el 100 %
+ * (~1,2 s). Un clic la salta.
+ */
 export function Splash() {
   const [show, setShow] = useState(true);
+  const [from] = useState(bootProgress);
   const stars = useMemo(
-    () => Array.from({ length: 45 }, () => ({ x: Math.random() * 100, y: Math.random() * 100, s: 6 + Math.random() * 10, d: Math.random() * 0.5 })),
+    () => Array.from({ length: 36 }, () => ({ x: Math.random() * 100, y: Math.random() * 100, s: 8 + Math.random() * 10, d: Math.random() * 0.5 })),
     [],
   );
 
@@ -23,7 +33,7 @@ export function Splash() {
       a.volume = 0.6;
       a.play().catch(() => {}); // si el sistema no deja sonar sin un toque, se queda sin sonido
     }
-    const t = setTimeout(() => setShow(false), 1100);
+    const t = setTimeout(() => setShow(false), 1200);
     return () => clearTimeout(t);
   }, []);
 
@@ -31,33 +41,32 @@ export function Splash() {
     <AnimatePresence>
       {show && (
         <motion.div className="splash" onClick={() => setShow(false)} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+          <motion.div className="lyra-bg" initial={{ scale: 1 }} animate={{ scale: 1.04 }} transition={{ duration: 1.4, ease: "easeOut" }} />
           {stars.map((st, i) => (
             <motion.span
               key={i}
               className="splash-star"
               style={{ left: `${st.x}%`, top: `${st.y}%`, fontSize: st.s }}
-              initial={{ opacity: 0, scale: 0.2 }}
+              initial={{ opacity: 0, scale: 0.1 }}
               animate={{ opacity: 0.9, scale: 1 }}
-              transition={{ duration: 0.5, delay: st.d }}
+              transition={{ duration: 0.45, delay: st.d }}
             >✦</motion.span>
           ))}
-          {[0, 1, 2].map((i) => (
+          {[0, 1].map((i) => (
             <motion.div
               key={i}
               className="splash-ring"
-              initial={{ scale: 1, opacity: 0.9 }}
-              animate={{ scale: 2.2, opacity: 0 }}
-              transition={{ duration: 1, delay: i * 0.18, ease: "easeOut" }}
+              initial={{ scale: 0.6, opacity: 0.8 }}
+              animate={{ scale: 4, opacity: 0 }}
+              transition={{ duration: 1.1, delay: i * 0.2, ease: "easeOut" }}
             />
           ))}
-          <motion.img
-            src="/mascot.png"
-            className="splash-mascot"
-            alt=""
-            initial={{ scale: 1, filter: "drop-shadow(0 0 0px #a855f7)" }}
-            animate={{ scale: 1.06, filter: "drop-shadow(0 0 28px #a855f7)" }}
-            transition={{ type: "spring", stiffness: 300, damping: 10 }}
-          />
+          <div className="loading">
+            Now loading…
+            <div className="bar">
+              <motion.i initial={{ width: `${from}%` }} animate={{ width: "100%" }} transition={{ duration: 1.1, ease: "easeInOut" }} />
+            </div>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

@@ -6,13 +6,19 @@
     <title>Just-Play</title>
     <style>
       html, body { background: #100924; margin: 0; }
-      #boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #100924; }
-      #boot img { width: min(240px, 55vw); height: auto; }
+      .lyra-bg { position: fixed; inset: 0; background: #100924 url(/lyra-h.jpg) center / cover no-repeat; }
+      @media (max-aspect-ratio: 1/1) { .lyra-bg { background-image: url(/lyra-v.jpg); } }
+      .loading { position: fixed; left: 0; right: 0; bottom: 42px; display: grid; justify-items: center; gap: 8px; font: 600 15px system-ui, sans-serif; color: #fff; text-shadow: 0 0 8px #a855f7; }
+      .loading .bar { width: 240px; height: 6px; border-radius: 99px; background: rgba(255,255,255,.18); overflow: hidden; }
+      .loading .bar i { display: block; height: 100%; width: 15%; border-radius: 99px; background: linear-gradient(90deg, #ec4899, #a855f7, #22d3ee); box-shadow: 0 0 10px #ec4899; }
+      #boot .bar i { animation: boot-fill 3s ease-out forwards; }
+      @keyframes boot-fill { to { width: 70%; } }
+      #boot { position: fixed; inset: 0; z-index: 9999; }
     </style>
   </head>
   <body>
-    <!-- Mascota fija mientras carga; la animación y el sonido salen al abrir (components/Splash.tsx). -->
-    <div id="boot"><img src="/mascot.png" alt="" /></div>
+    <!-- Lyra y «Now loading…» mientras carga; la animación y el sonido salen al abrir (components/Splash.tsx). -->
+    <div id="boot"><div class="lyra-bg"></div><div class="loading">Now loading…<div class="bar"><i></i></div></div></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
