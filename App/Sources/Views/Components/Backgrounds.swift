@@ -25,29 +25,58 @@ struct AnimatedBackground: View {
     }
 }
 
-struct EmptyStateView: View {
-    let icon: String
-    let title: String
-    let message: String
-    var colors: [Color] = [Theme.accent, Theme.accent2]
+/// Caras de la mascota chibi (Assets: ChibiWink, ChibiSurprised, ChibiCrossed, ChibiSmile).
+enum ChibiMood: String {
+    case wink = "ChibiWink", surprised = "ChibiSurprised", crossed = "ChibiCrossed", smile = "ChibiSmile"
+
+    /// Mismo criterio que en el PC: error → brazos cruzados, sin resultados → sorpresa, invitación → guiño, vacío → sonrisa.
+    static func forTitle(_ title: String) -> ChibiMood {
+        let t = title.lowercased()
+        if ["no se pudo", "error", "falló"].contains(where: t.contains) { return .crossed }
+        if ["sin resultados", "nada por", "no existe", "borrada", "nada sonando"].contains(where: t.contains) { return .surprised }
+        if ["conecte", "busca", "busque", "bienvenid"].contains(where: t.contains) { return .wink }
+        return .smile
+    }
+}
+
+/// Mascota chibi pequeña que flota un poco.
+struct ChibiView: View {
+    var mood: ChibiMood
+    var height: CGFloat = 96
     @State private var float = false
 
     var body: some View {
+        Image(mood.rawValue)
+            .resizable().scaledToFit()
+            .frame(height: height)
+            .shadow(color: .purple.opacity(0.35), radius: 10, y: 6)
+            .offset(y: float ? -4 : 2)
+            .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: float)
+            .onAppear { float = true }
+            .accessibilityHidden(true)
+    }
+}
+
+struct EmptyStateView: View {
+    let icon: String
+    let title: String
+    var message: String = ""
+    var colors: [Color] = [Theme.accent, Theme.accent2]
+    var mood: ChibiMood? = nil
+
+    var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 46, weight: .semibold))
-                .foregroundStyle(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                .offset(y: float ? -6 : 6)
-                .animation(.easeInOut(duration: 2).repeatForever(autoreverses: true), value: float)
+            ChibiView(mood: mood ?? ChibiMood.forTitle(title))
             Text(title).font(.title3.bold())
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            if !message.isEmpty {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
         }
         .padding(32)
         .frame(maxWidth: .infinity)
-        .onAppear { float = true }
     }
 }
 

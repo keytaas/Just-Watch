@@ -36,7 +36,7 @@ struct AlbumsView: View {
         }
         .navigationTitle("Álbumes")
         .overlay {
-            if tracks.isEmpty { ContentUnavailableView("Sin álbumes", systemImage: "square.stack") }
+            if tracks.isEmpty { EmptyStateView(icon: "square.stack", title: "Sin álbumes") }
         }
     }
 }

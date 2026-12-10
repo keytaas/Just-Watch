@@ -285,8 +285,8 @@ struct YTMSongsScreen: View {
         .listStyle(.plain)
         .overlay {
             if loading { ProgressView() }
-            else if let error { ContentUnavailableView("No se pudo cargar", systemImage: "wifi.exclamationmark", description: Text(error)) }
-            else if songs.isEmpty { ContentUnavailableView("Vacío", systemImage: "music.note") }
+            else if let error { EmptyStateView(icon: "wifi.exclamationmark", title: "No se pudo cargar", message: error) }
+            else if songs.isEmpty { EmptyStateView(icon: "music.note", title: "Vacío") }
         }
         .navigationTitle(title)
         .refreshable { await load() }

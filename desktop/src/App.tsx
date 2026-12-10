@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, Clapperboard, Download, Flame, Home, Menu, Musi
 import { useEffect, type ReactNode } from "react";
 import { ExtDetail, ItemDetail, Reader } from "./components/Detail";
 import { Player } from "./components/Player";
+import { Splash } from "./components/Splash";
 import { MusicBar } from "./components/MusicBar";
 import { toggle as toggleMusic, useMusic } from "./lib/musicplayer";
 import { SECTIONS, type SectionId } from "./lib/catalog";
@@ -179,6 +180,7 @@ export function App() {
           ))}
         </AnimatePresence>
       </div>
+      <Splash />
     </div>
   );
 }

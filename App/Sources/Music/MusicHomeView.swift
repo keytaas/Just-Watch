@@ -11,10 +11,9 @@ struct MusicHomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
                 if let error {
-                    ContentUnavailableView {
-                        Label("No se pudo cargar el inicio", systemImage: "wifi.exclamationmark")
-                    } description: { Text(error) } actions: {
-                        Button("Reintentar") { Task { await load() } }
+                    VStack(spacing: 4) {
+                        EmptyStateView(icon: "wifi.exclamationmark", title: "No se pudo cargar el inicio", message: error)
+                        Button("Reintentar") { Task { await load() } }.buttonStyle(.borderedProminent)
                     }
                 }
                 ForEach(shelves) { shelf in

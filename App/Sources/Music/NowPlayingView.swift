@@ -79,7 +79,7 @@ struct NowPlayingView: View {
                 .font(.title3)
                 .padding(.horizontal, 32)
             } else {
-                ContentUnavailableView("Nada sonando", systemImage: "music.note")
+                EmptyStateView(icon: "music.note", title: "Nada sonando")
             }
             Spacer(minLength: 0)
         }

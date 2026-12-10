@@ -36,8 +36,7 @@ targets:
         CFBundleDisplayName: Just-Play
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen:
-          UIColorName: AccentColor
+        UILaunchStoryboardName: LaunchScreen
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiresFullScreen: false
         UIUserInterfaceStyle: Dark
