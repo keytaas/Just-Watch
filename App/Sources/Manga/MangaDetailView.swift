@@ -23,20 +23,43 @@ struct MangaDetailView: View {
     private var shownChapters: [MangaChapter] { newestFirst ? chapters.reversed() : chapters }
 
     /// Capítulo de MangaDex como .cbz en JustWatch/Manga/MangaDex[ Hentai]/<Título>/.
-    private func downloadChapter(_ ch: MangaChapter) {
+    private func downloadChapter(_ ch: MangaChapter, to dest: DownloadDest = .server) {
+        if let why = startChapter(ch, to: dest) { notice = why }
+        else { notice = "Descargando «\(ch.label)» \(dest.sentNotice) (Ajustes › Descargas)." }
+    }
+
+    /// Pone el capítulo en la cola; devuelve el motivo si falla.
+    private func startChapter(_ ch: MangaChapter, to dest: DownloadDest) -> String? {
         let provider = model.manga
         let saver = model.mangaDataSaver
         let meta = DownloadManager.SeriesMeta(name: current.title, imageUrl: current.coverURL,
                                               description: current.description ?? "", genres: current.tags)
         do {
             try DownloadManager.shared.downloadMangaChapter(source: "MangaDex", adult: current.isAdult, title: current.title,
-                                                            chapter: ch.label, meta: meta) {
+                                                            chapter: ch.label, meta: meta, dest: dest) {
                 try await provider.pages(for: ch, dataSaver: saver).map { ($0, [:]) }
             }
-            notice = "Descargando «\(ch.label)» a su PC (Ajustes › Descargas)."
+            return nil
         } catch {
-            notice = error.localizedDescription
+            return error.localizedDescription
         }
+    }
+
+    /// Varios capítulos, del más viejo al más nuevo.
+    private func downloadBatch(_ dest: DownloadDest, _ b: DownloadBatch) {
+        let start = model.readingProgress(for: current).flatMap { p in chapters.firstIndex { $0.id == p.chapterID } } ?? -1
+        let list: [MangaChapter]
+        switch b {
+        case .next(let n): list = Array(chapters.dropFirst(start + 1).prefix(n))
+        case .unseen: list = chapters.filter { !model.readChapters.contains($0.id) }
+        case .all: list = chapters
+        }
+        guard !list.isEmpty else { notice = "No hay capítulos que descargar."; return }
+        var lastError: String?
+        var failed = 0
+        for ch in list { if let why = startChapter(ch, to: dest) { failed += 1; lastError = why } }
+        notice = failed == 0 ? "Mandados \(list.count) capítulos \(dest.sentNotice) (Ajustes › Descargas)."
+                             : "Mandados \(list.count - failed) de \(list.count). \(lastError ?? "")"
     }
 
     var body: some View {
@@ -127,7 +150,20 @@ struct MangaDetailView: View {
             }
             .padding(.horizontal)
 
-            readButton.padding(.horizontal)
+            HStack(spacing: 10) {
+                readButton
+                if !chapters.isEmpty {
+                    DownloadBatchMenu(unit: "capítulo", units: "capítulos", action: downloadBatch) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.title2)
+                            .frame(width: 54, height: 54)
+                            .background(Theme.surfaceStrong, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityLabel("Descargar")
+                }
+            }
+            .padding(.horizontal)
 
             if !current.tags.isEmpty {
                 ScrollView(.horizontal) {
@@ -219,7 +255,9 @@ struct MangaDetailView: View {
                         }
                         .buttonStyle(PressableStyle(scale: 0.97))
                         .contextMenu {
-                            Button { downloadChapter(ch) } label: { Label("Descargar a su PC (.cbz)", systemImage: "arrow.down.circle") }
+                            ForEach(DownloadDest.allCases) { d in
+                                Button { downloadChapter(ch, to: d) } label: { Label("Descargar \(d.label.lowercased())", systemImage: d.icon) }
+                            }
                         }
                         .staggered(i % 20)
                     }

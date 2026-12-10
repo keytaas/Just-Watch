@@ -54,6 +54,10 @@ struct LibraryView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink { AniListScreen() } label: { Image(systemName: "star.circle") }
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    // Lo descargado en este iPhone, para leer o ver sin internet.
+                    NavigationLink { OfflineLibraryScreen() } label: { Image(systemName: "arrow.down.circle") }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
                 }
