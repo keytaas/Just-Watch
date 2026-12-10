@@ -189,12 +189,22 @@ export async function anilistProgress(title: string, type: MediaKind = "ANIME"):
   return d.Media.mediaListEntry?.progress ?? 0;
 }
 
-/** Puntuación del usuario en AniList, del 1 al 10 (0 = sin puntuar). */
-export async function myScore(title: string, type: MediaKind) {
+/** Estados de AniList con su nombre en español. */
+export const AL_STATUS: { id: string; anime: string; manga: string }[] = [
+  { id: "CURRENT", anime: "Viendo", manga: "Leyendo" },
+  { id: "PLANNING", anime: "Planeado", manga: "Planeado" },
+  { id: "COMPLETED", anime: "Completado", manga: "Completado" },
+  { id: "REPEATING", anime: "Volviendo a ver", manga: "Releyendo" },
+  { id: "PAUSED", anime: "Pausado", manga: "Pausado" },
+  { id: "DROPPED", anime: "Abandonado", manga: "Abandonado" },
+];
+
+/** Lo que el usuario tiene en AniList de un título: nota del 1 al 10 (0 = sin nota) y estado ("" = no está en su lista). */
+export async function myEntry(title: string, type: MediaKind) {
   const link = await linkFor(title, type);
-  if (!link) return 0;
-  const d = await gql<{ Media: { mediaListEntry?: { score: number } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) } } }`, { m: link.id });
-  return Math.round(d.Media.mediaListEntry?.score ?? 0);
+  if (!link) return { score: 0, status: "" };
+  const d = await gql<{ Media: { mediaListEntry?: { score: number; status: string } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) status } } }`, { m: link.id });
+  return { score: Math.round(d.Media.mediaListEntry?.score ?? 0), status: d.Media.mediaListEntry?.status ?? "" };
 }
 
 /** Puntúa del 1 al 10 (0 quita la nota). Si no estaba en su lista, AniList lo añade. */
@@ -202,6 +212,19 @@ export async function setScore(title: string, type: MediaKind, score: number) {
   const link = await linkFor(title, type);
   if (!link) throw new Error(`No encontré «${title}» en AniList`);
   await gql(`mutation($m:Int,$s:Int){ SaveMediaListEntry(mediaId:$m, scoreRaw:$s){ id } }`, { m: link.id, s: Math.max(0, Math.min(10, score)) * 10 });
+  return link.title;
+}
+
+/** Cambia el estado en su lista ("" lo quita de la lista). */
+export async function setStatus(title: string, type: MediaKind, status: string) {
+  const link = await linkFor(title, type);
+  if (!link) throw new Error(`No encontré «${title}» en AniList`);
+  if (!status) {
+    const d = await gql<{ Media: { mediaListEntry?: { id: number } } }>(`query($m:Int){ Media(id:$m){ mediaListEntry { id } } }`, { m: link.id });
+    if (d.Media.mediaListEntry) await gql(`mutation($i:Int){ DeleteMediaListEntry(id:$i){ deleted } }`, { i: d.Media.mediaListEntry.id });
+  } else {
+    await gql(`mutation($m:Int,$s:MediaListStatus){ SaveMediaListEntry(mediaId:$m, status:$s){ id } }`, { m: link.id, s: status });
+  }
   return link.title;
 }
 

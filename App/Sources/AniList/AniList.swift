@@ -366,12 +366,37 @@ final class AniList {
         }
     }
 
-    /// Puntuación del usuario, del 1 al 10 (0 = sin puntuar).
-    func myScore(title: String, type: MediaType) async -> Int {
+    /// Estados de AniList con su nombre en español.
+    static let statuses: [(id: String, anime: String, manga: String)] = [
+        ("CURRENT", "Viendo", "Leyendo"), ("PLANNING", "Planeado", "Planeado"), ("COMPLETED", "Completado", "Completado"),
+        ("REPEATING", "Volviendo a ver", "Releyendo"), ("PAUSED", "Pausado", "Pausado"), ("DROPPED", "Abandonado", "Abandonado"),
+    ]
+    static func statusName(_ id: String, _ type: MediaType) -> String {
+        statuses.first { $0.id == id }.map { type == .anime ? $0.anime : $0.manga } ?? ""
+    }
+
+    /// Nota del 1 al 10 (0 = sin nota) y estado ("" = no está en su lista).
+    func myEntry(title: String, type: MediaType) async -> (score: Int, status: String) {
         guard loggedIn, let l = try? await link(for: title, type: type),
-              let d = try? await gql("query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) } } }", ["m": l.id]),
-              let e = (d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any] else { return 0 }
-        return Int(((e["score"] as? Double) ?? Double((e["score"] as? Int) ?? 0)).rounded())
+              let d = try? await gql("query($m:Int){ Media(id:$m){ mediaListEntry { score(format: POINT_10) status } } }", ["m": l.id]),
+              let e = (d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any] else { return (0, "") }
+        let sc = (e["score"] as? NSNumber)?.doubleValue ?? 0
+        return (Int(sc.rounded()), e["status"] as? String ?? "")
+    }
+
+    /// Cambia el estado en su lista ("" lo quita de la lista).
+    func setStatus(title: String, type: MediaType, status: String) async throws {
+        guard let l = try await link(for: title, type: type) else {
+            throw NSError(domain: "AniList", code: 2, userInfo: [NSLocalizedDescriptionKey: "No encontré «\(title)» en AniList."])
+        }
+        if status.isEmpty {
+            let d = try await gql("query($m:Int){ Media(id:$m){ mediaListEntry { id } } }", ["m": l.id])
+            if let id = ((d["Media"] as? [String: Any])?["mediaListEntry"] as? [String: Any])?["id"] as? Int {
+                _ = try await gql("mutation($i:Int){ DeleteMediaListEntry(id:$i){ deleted } }", ["i": id])
+            }
+        } else {
+            _ = try await gql("mutation($m:Int,$s:MediaListStatus){ SaveMediaListEntry(mediaId:$m, status:$s){ id } }", ["m": l.id, "s": status])
+        }
     }
 
     /// Puntúa del 1 al 10 (0 quita la nota). Si no estaba en su lista, AniList lo añade.
@@ -551,37 +576,50 @@ struct AniListFavButton: View {
     }
 }
 
-/// Puntuación del 1 al 10 en AniList, junto a la estrella de favorito.
+/// Estado y nota del 1 al 10 en AniList, junto a la estrella de favorito.
 struct AniListScoreMenu: View {
     let title: String
     let type: AniList.MediaType
     @State private var al = AniList.shared
     @State private var score = 0
+    @State private var status = ""
     @State private var busy = false
 
     var body: some View {
         Menu {
-            Section("Puntuar en AniList") {
+            Section("Estado en AniList") {
+                ForEach(AniList.statuses, id: \.id) { s in
+                    Button { setStatus(s.id) } label: {
+                        let n = type == .anime ? s.anime : s.manga
+                        if s.id == status { Label(n, systemImage: "checkmark") } else { Text(n) }
+                    }
+                }
+                if !status.isEmpty { Button("Quitar de mi lista", role: .destructive) { setStatus("") } }
+            }
+            Menu {
                 ForEach((1...10).reversed(), id: \.self) { n in
                     Button { pick(n) } label: {
                         if n == score { Label("\(n)", systemImage: "checkmark") } else { Text("\(n)") }
                     }
                 }
+                if score > 0 { Button("Quitar nota", role: .destructive) { pick(0) } }
+            } label: {
+                Label(score > 0 ? "Nota: \(score)/10" : "Puntuar (1–10)", systemImage: "star.leadinghalf.filled")
             }
-            if score > 0 { Button("Quitar nota", role: .destructive) { pick(0) } }
         } label: {
             HStack(spacing: 3) {
-                Image(systemName: score > 0 ? "star.circle.fill" : "star.circle")
+                Image(systemName: score > 0 || !status.isEmpty ? "star.circle.fill" : "star.circle")
                 if score > 0 { Text("\(score)").font(.footnote.weight(.bold)).monospacedDigit() }
             }
-            .foregroundStyle(score > 0 ? Color(red: 0.48, green: 0.64, blue: 1) : .white)
+            .foregroundStyle(score > 0 || !status.isEmpty ? Color(red: 0.48, green: 0.64, blue: 1) : .white)
             .padding(.horizontal, score > 0 ? 10 : 8).padding(.vertical, 8)
             .background(.ultraThinMaterial, in: Capsule())
             .opacity(busy ? 0.5 : 1)
         }
         .disabled(busy)
         .sensoryFeedback(.selection, trigger: score)
-        .task(id: title) { score = await al.myScore(title: title, type: type) }
+        .sensoryFeedback(.selection, trigger: status)
+        .task(id: title) { (score, status) = await al.myEntry(title: title, type: type) }
     }
 
     private func pick(_ n: Int) {
@@ -590,7 +628,21 @@ struct AniListScoreMenu: View {
             do {
                 try await al.setScore(title: title, type: type, score: n)
                 score = n
+                if status.isEmpty { status = "CURRENT" }
                 al.lastNotice = n > 0 ? "AniList: \(title) · \(n)/10" : "AniList: nota quitada"
+            } catch { al.error = error.localizedDescription }
+            busy = false
+        }
+    }
+
+    private func setStatus(_ id: String) {
+        busy = true
+        Task {
+            do {
+                try await al.setStatus(title: title, type: type, status: id)
+                status = id
+                if id.isEmpty { score = 0 }
+                al.lastNotice = id.isEmpty ? "AniList: quitado de su lista" : "AniList: \(title) · \(AniList.statusName(id, type))"
             } catch { al.error = error.localizedDescription }
             busy = false
         }
