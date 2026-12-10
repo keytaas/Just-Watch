@@ -14,6 +14,18 @@ struct DetailView: View {
     struct StreamChoice: Identifiable { let id = UUID(); let request: PlaybackRequest; let options: [StreamOption] }
     @State private var appear = false
     @State private var expandedPlot = false
+    @State private var names: (romaji: String, english: String?)?
+
+    /// Inglés arriba (si es anime y AniList lo tiene); si no, romaji o el nombre del servidor.
+    private var mainName: String {
+        if let e = names?.english, !e.isEmpty { return e }
+        return names?.romaji ?? current.title
+    }
+    private var altNames: [String] {
+        var out: [String] = []
+        for n in [names?.romaji, current.title].compactMap({ $0 }) where n.lowercased() != mainName.lowercased() && !out.contains(n) { out.append(n) }
+        return out
+    }
 
     private var current: MediaItem { detail?.item ?? item }
     private var seasons: [Int] { (detail?.seasons.keys).map { Array($0).sorted() } ?? [] }
@@ -52,6 +64,13 @@ struct DetailView: View {
             ToolbarItem(placement: .topBarTrailing) { AddToPlaylistButton(entry: .media(current)) }
             if let s = model.section(of: item), s == .anime || s == .hentai {
                 ToolbarItem(placement: .topBarTrailing) { AniListFavButton(title: current.title, type: .anime) }
+            }
+        }
+        .task {
+            // Nombres estándar de AniList solo para anime / hentai (una película cualquiera podría coincidir mal).
+            let sec = model.section(of: item)
+            if sec == .anime || sec == .hentai, names == nil {
+                names = await AniList.shared.standardNames(for: item.title, type: .anime)
             }
         }
         .task {
@@ -134,9 +153,14 @@ struct DetailView: View {
                             .padding(.horizontal, 10).padding(.vertical, 5)
                             .background(s.gradient, in: Capsule())
                     }
-                    Text(current.title)
+                    Text(mainName)
                         .font(.system(size: 26, weight: .heavy, design: .rounded))
                         .lineLimit(3)
+                        .contextMenu { Button { UIPasteboard.general.string = mainName } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
+                    ForEach(altNames, id: \.self) { n in
+                        Text(n).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                            .contextMenu { Button { UIPasteboard.general.string = n } label: { Label("Copiar nombre", systemImage: "doc.on.doc") } }
+                    }
                     metaRow
                 }
             }

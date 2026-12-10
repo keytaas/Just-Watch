@@ -8,6 +8,8 @@ struct MusicSearchView: View {
     @State private var isSearching = false
     @State private var error: String?
     @AppStorage("recentSearches") private var recentRaw = ""
+    /// YouTube Music o YouTube normal (como en el PC).
+    @AppStorage("music.searchWhere") private var whereYT = false
 
     private var recents: [String] { recentRaw.split(separator: "\n").map(String.init) }
 
@@ -43,6 +45,16 @@ struct MusicSearchView: View {
             }
         }
         .listStyle(.plain)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("Dónde", selection: $whereYT) {
+                Text("YouTube Music").tag(false)
+                Text("YouTube").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.bottom, 6)
+            .onChange(of: whereYT) { _, _ in if !query.isEmpty { Task { await run() } } }
+        }
         .overlay {
             if isSearching { ProgressView() }
             else if query.isEmpty && recents.isEmpty && results.isEmpty {
@@ -67,7 +79,7 @@ struct MusicSearchView: View {
         error = nil
         defer { isSearching = false }
         do {
-            results = try await InnerTube.shared.search(q)
+            results = try await (whereYT ? InnerTube.shared.searchYouTube(q) : InnerTube.shared.search(q))
             if results.isEmpty { error = "Sin resultados para «\(q)»." }
             recentRaw = ([q] + recents.filter { $0 != q }).prefix(10).joined(separator: "\n")
         } catch {

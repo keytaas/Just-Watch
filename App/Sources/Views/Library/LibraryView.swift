@@ -51,6 +51,9 @@ struct LibraryView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink { DownloadsScreen() } label: { Image(systemName: "arrow.down.circle") }
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { AniListScreen() } label: { Image(systemName: "star.circle") }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
                 }

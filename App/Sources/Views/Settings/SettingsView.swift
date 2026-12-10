@@ -116,6 +116,14 @@ private struct SourcesSettings: View {
             PrivateRepoSection()
 
             Section {
+                NavigationLink { ExternalReposScreen() } label: {
+                    Label("Extensiones de otros repositorios", systemImage: "puzzlepiece.extension.fill")
+                }
+            } footer: {
+                Text("Repositorios de Mangayomi (anime_index.json / index.json), como en el PC.")
+            }
+
+            Section {
                 NavigationLink { CategoryMappingView() } label: {
                     Label("Organizar categorías", systemImage: "square.stack.3d.up.fill")
                 }
