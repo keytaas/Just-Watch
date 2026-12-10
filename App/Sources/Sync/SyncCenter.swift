@@ -136,6 +136,8 @@ final class SyncCenter {
     private(set) var busy = false
     private(set) var lastSync: Date? = UserDefaults.standard.object(forKey: "sync.last") as? Date
     private(set) var lastError: String?
+    /// Por qué no llegó la sesión de AniList (para Ajustes › AniList).
+    private(set) var aniListNote: String?
 
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var journal: SyncDoc = Store.load(SyncDoc.self, key: "sync.journal.v1") ?? SyncDoc()
@@ -412,11 +414,16 @@ final class SyncCenter {
                 try await hub.saveSyncData(String(decoding: json, as: UTF8.self))
             }
             await apply(merged, local: local)
-            // Sesión de AniList: si la del otro equipo es más nueva, se usa aquí.
-            if let al = merged.al, al.at > (journal.al?.at ?? 0) {
-                journal.al = al
-                saveJournal()
+            // Sesión de AniList: la más nueva de los dos equipos es la que vale aquí.
+            if let al = merged.al, al.at >= (journal.al?.at ?? 0) {
+                if journal.al != al { journal.al = al; saveJournal() }
                 await AniList.shared.adoptSynced(token: al.t)
+            }
+            // Ningún equipo tiene sesión: se toma la del plugin Ani-Sync de Jellyfin, si la hay.
+            if !AniList.shared.loggedIn, merged.al?.t.isEmpty ?? true {
+                await adoptPluginToken(hub)
+            } else {
+                aniListNote = nil
             }
             lastSync = .now
             UserDefaults.standard.set(lastSync, forKey: "sync.last")
@@ -424,6 +431,23 @@ final class SyncCenter {
         } catch {
             if let e = error as? SourceError, case .unauthorized = e { hub.resetSession() }
             lastError = error.localizedDescription
+        }
+    }
+
+    private func adoptPluginToken(_ hub: JellyfinSource) async {
+        do {
+            guard let t = try await hub.aniSyncToken(), !AniList.shared.isRejected(t) else {
+                aniListNote = "Ni el PC ni el plugin Ani-Sync de Jellyfin tienen una sesión de AniList para este usuario. Inicie sesión aquí o en el PC."
+                return
+            }
+            await AniList.shared.save(token: t)   // también la lleva al PC
+            aniListNote = nil
+        } catch SourceError.http(let code) where code == 404 {
+            aniListNote = "El plugin Ani-Sync no está en su Jellyfin y el PC aún no ha iniciado sesión en AniList."
+        } catch SourceError.http(let code) where code == 403 {
+            aniListNote = "Su usuario de Jellyfin no es administrador, así que no se puede leer la sesión del plugin Ani-Sync. Inicie sesión aquí o en el PC."
+        } catch {
+            aniListNote = "No se pudo leer la sesión de Jellyfin: \(error.localizedDescription)"
         }
     }
 

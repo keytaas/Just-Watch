@@ -165,6 +165,27 @@ export function jfRebase(s: Jelly, url?: string) {
 const SYNC_ID = "justwatch-sync";
 
 /** Lee el documento de sincronización y la hora del servidor (para no depender del reloj del PC). */
+/**
+ * Sesión de AniList que guarda el plugin Ani-Sync de Jellyfin para este usuario.
+ * Devuelve el token, o el motivo por el que no lo hay ("none" | "noplugin" | "noadmin").
+ */
+export async function jfAniSyncToken(s: Jelly): Promise<{ token?: string; why?: "none" | "noplugin" | "noadmin" }> {
+  const { token, user } = await jfLogin(s);
+  const r = await fetch(`${jfBase(s)}/Plugins/c78f11cf-93e6-4423-8c42-d2c255b70e47/Configuration`, {
+    method: "GET",
+    headers: { Authorization: jfAuth(token) },
+    connectTimeout: 15000,
+  });
+  if (r.status === 404) return { why: "noplugin" };
+  if (r.status === 403) return { why: "noadmin" };
+  if (!r.ok) throw new Error(`Jellyfin respondió ${r.status}`);
+  const norm = (x: unknown) => String(x ?? "").replace(/-/g, "").toLowerCase();
+  const d = (await r.json()) as { UserConfig?: { UserId?: string; UserApiAuth?: { Name?: string | number; AccessToken?: string }[] }[] };
+  const me = d.UserConfig?.find((u) => norm(u.UserId) === norm(user));
+  const al = me?.UserApiAuth?.find((a) => (typeof a.Name === "string" ? a.Name.toLowerCase() === "anilist" : a.Name === 1));
+  return al?.AccessToken ? { token: al.AccessToken } : { why: "none" };
+}
+
 export async function jfSyncLoad(s: Jelly): Promise<{ data?: string; date?: number }> {
   const { token, user } = await jfLogin(s);
   const r = await fetch(`${jfBase(s)}/DisplayPreferences/${SYNC_ID}?${new URLSearchParams({ userId: user, client: SYNC_ID })}`, {

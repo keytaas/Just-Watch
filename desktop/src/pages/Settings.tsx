@@ -220,6 +220,7 @@ export function SettingsPage() {
               )}
             </div>
             {s.anilistToken && <motion.p className="ok" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>Conectado ✓</motion.p>}
+            {!s.anilistToken && <AniListFromJellyfin />}
             <div className="toggle-row" style={{ marginTop: 8 }}><div>Marcar episodios automáticamente<small>Al ver el 85 % de un episodio de anime</small></div><Switch on={s.anilistAuto} onChange={(v) => settings.set({ anilistAuto: v })} /></div>
             <details style={{ marginTop: 8 }}>
               <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>¿La ventana no devuelve el token? Pegarlo a mano</summary>
@@ -243,5 +244,22 @@ export function SettingsPage() {
         )}
       </div>
     </PageWrap>
+  );
+}
+
+/** Sin sesión: la trae del otro equipo o del plugin Ani-Sync de Jellyfin. */
+function AniListFromJellyfin() {
+  const busy = syncBusy.use().busy;
+  const note = syncState.use().alNote;
+  const home = syncHome();
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button className="btn" disabled={busy || !home} onClick={() => void syncNow(true)}>
+        <RefreshCw size={15} /> {busy ? "Buscando la sesión…" : "Traer la sesión del móvil o de Jellyfin"}
+      </button>
+      <p className="hint" style={{ marginTop: 6 }}>
+        {!home ? "Añada su servidor Jellyfin en la pestaña Jellyfin para que la sesión llegue sola." : note || "Si ya inició sesión en el móvil o en el plugin Ani-Sync de Jellyfin, la sesión llega sola."}
+      </p>
+    </div>
   );
 }

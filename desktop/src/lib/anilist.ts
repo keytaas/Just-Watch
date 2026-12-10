@@ -3,7 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { fetch } from "@tauri-apps/plugin-http";
 import { createStore, settings } from "./store";
 
-listen<string>("anilist://token", (e) => settings.set({ anilistToken: e.payload }));
+listen<string>("anilist://token", (e) => { localStorage.removeItem(REJECTED); settings.set({ anilistToken: e.payload }); });
+
+/** Token que AniList rechazó en este equipo: no se vuelve a coger de la sincronización ni de Jellyfin. */
+const REJECTED = "jw.anilist.rejected";
+export const isRejected = (t: string) => !!t && localStorage.getItem(REJECTED) === t;
+/** Cambios de sesión que no deben llevarse al otro equipo (los mira sync.ts). */
+export const tokenFlags = { silent: false };
 
 export const anilistLogin = (clientId: string) => invoke("anilist_login", { clientId });
 
@@ -16,7 +22,12 @@ export async function gql<T = any>(query: string, variables: Record<string, unkn
   });
   const j = await r.json();
   if (j.errors?.length) {
-    if (r.status === 401 || r.status === 400 && /token/i.test(j.errors[0].message)) settings.set({ anilistToken: "" });
+    if (r.status === 401 || r.status === 400 && /token/i.test(j.errors[0].message)) {
+      // Se cierra solo aquí: en el otro equipo la sesión puede seguir valiendo.
+      if (token) localStorage.setItem(REJECTED, token);
+      tokenFlags.silent = true;
+      try { settings.set({ anilistToken: "" }); } finally { tokenFlags.silent = false; }
+    }
     throw new Error(j.errors[0].message);
   }
   return j.data;

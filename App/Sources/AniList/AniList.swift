@@ -44,6 +44,7 @@ final class AniList {
     // MARK: Sesión
 
     func save(token: String) async {
+        rejected = nil
         Keychain.set(token, for: Self.tokenKey)
         loggedIn = true
         SyncCenter.shared.noteAniListToken(token)
@@ -57,9 +58,23 @@ final class AniList {
         SyncCenter.shared.noteAniListToken("")
     }
 
+    /// Token que AniList rechazó en este iPhone: no se vuelve a coger de la sincronización ni del plugin.
+    @ObservationIgnored private var rejected: String? = UserDefaults.standard.string(forKey: "anilist.rejected") {
+        didSet { UserDefaults.standard.set(rejected, forKey: "anilist.rejected") }
+    }
+    func isRejected(_ token: String) -> Bool { !token.isEmpty && token == rejected }
+
+    /// AniList rechazó la sesión: se cierra solo aquí, sin avisar al PC (allí puede seguir valiendo).
+    private func dropRejected() {
+        rejected = token
+        Keychain.delete(Self.tokenKey)
+        loggedIn = false
+        viewer = nil
+    }
+
     /// Sesión que llega del PC por la sincronización de Jellyfin (no se vuelve a anunciar).
     func adoptSynced(token: String) async {
-        guard token != (self.token ?? "") else { return }
+        guard token != (self.token ?? ""), !isRejected(token) else { return }
         if token.isEmpty {
             Keychain.delete(Self.tokenKey); loggedIn = false; viewer = nil
         } else {
@@ -91,7 +106,8 @@ final class AniList {
         let (data, response) = try await URLSession.shared.data(for: req)
         let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if let errs = json["errors"] as? [[String: Any]], let msg = errs.first?["message"] as? String {
-            if (response as? HTTPURLResponse)?.statusCode == 401 || msg.lowercased().contains("token") { logout() }
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if status == 401 || (status == 400 && msg.lowercased().contains("token")) { dropRejected() }
             throw NSError(domain: "AniList", code: 1, userInfo: [NSLocalizedDescriptionKey: "AniList: \(msg)"])
         }
         return (json["data"] as? [String: Any]) ?? [:]
@@ -440,6 +456,7 @@ private struct AniListWeb: UIViewRepresentable {
 
 struct AniListSettingsSection: View {
     @State private var al = AniList.shared
+    @State private var sync = SyncCenter.shared
     @State private var showLogin = false
 
     var body: some View {
@@ -452,6 +469,17 @@ struct AniListSettingsSection: View {
                 Toggle("Marcar episodios y capítulos solo", isOn: $al.auto)
                 Button("Cerrar sesión", role: .destructive) { al.logout() }
             } else {
+                Button {
+                    Task { await sync.syncNow(manual: true) }
+                } label: {
+                    Label(sync.busy ? "Buscando la sesión…" : "Traer la sesión del PC o de Jellyfin", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(sync.busy || sync.home == nil)
+                if sync.home == nil {
+                    Text("Añada su servidor Jellyfin en Ajustes › Jellyfin para que la sesión llegue sola.").font(.caption).foregroundStyle(.secondary)
+                } else if let e = sync.aniListNote {
+                    Text(e).font(.caption).foregroundStyle(.secondary)
+                }
                 TextField("ID de cliente de AniList", text: $al.clientID)
                     .keyboardType(.numberPad)
                 Button { showLogin = true } label: { Label("Iniciar sesión con AniList", systemImage: "person.crop.circle.badge.checkmark") }
@@ -461,7 +489,7 @@ struct AniListSettingsSection: View {
         } header: {
             Text("AniList")
         } footer: {
-            Text("Al ver el 85 % de un episodio de anime o terminar un capítulo de manga se marca en AniList. Solo sube el progreso, nunca lo baja, así que convive con el plugin de Jellyfin. El ID de cliente es el mismo que usa en el escritorio (redirección https://anilist.co/api/v2/oauth/pin).")
+            Text("Al ver el 85 % de un episodio de anime o terminar un capítulo de manga se marca en AniList. Solo sube el progreso, nunca lo baja, así que convive con el plugin de Jellyfin. Si ya inició sesión en el PC o en el plugin Ani-Sync de Jellyfin, la sesión llega sola; si no, el ID de cliente es el mismo que usa en el escritorio (redirección https://anilist.co/api/v2/oauth/pin).")
         }
         .fullScreenCover(isPresented: $showLogin) { AniListLoginView(clientID: al.clientID.trimmingCharacters(in: .whitespaces)) }
     }
